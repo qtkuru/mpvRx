@@ -30,7 +30,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
+
+      # Keeps dependencies and build cache for the next run.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       - name: Install compile SDK
         run: |
@@ -48,8 +52,6 @@ jobs:
           sed -i -E '/^val sideloadDistributions/ s/"noVulkan", *//' "$f"
           # Turn off in-app updates: official APKs use a different signing key.
           sed -i '/create("noVulkan")/,/}/ s/"ENABLE_UPDATE_FEATURE", "true"/"ENABLE_UPDATE_FEATURE", "false"/' "$f"
-          # Don't unpack native libraries at install (safe only without yt-dlp)
-          sed -i 's/useLegacyPackaging = true/useLegacyPackaging = false/' "$f"
 
           for name in universalOnlyDistributions sideloadDistributions; do
             line=$(grep "^val $name" "$f" || true)
@@ -57,7 +59,6 @@ jobs:
               echo "::error::Upstream changed $name. This workflow needs an update."; exit 1
             fi
           done
-          grep -q 'useLegacyPackaging = false' "$f" || { echo "::error::Packaging setting not found"; exit 1; }
           test -d app/src/playstore/java || { echo "::error::Placeholder sources not found"; exit 1; }
 
           # Reuse the project's placeholder classes and drop unused BouncyCastle data
@@ -106,4 +107,5 @@ jobs:
           name: mpvRx-no-vulkan-lite-arm64-${{ github.run_number }}
           path: out/*.apk
           if-no-files-found: error
+          compression-level: 9
           retention-days: 30
