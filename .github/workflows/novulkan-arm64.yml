@@ -1,0 +1,82 @@
+name: No Vulkan arm64 APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+      SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+      SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - name: Check signing secrets
+        run: |
+          for v in SIGNING_KEYSTORE SIGNING_KEY_ALIAS SIGNING_STORE_PASSWORD KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::Missing secret $v"; exit 1; fi
+          done
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Install compile SDK
+        run: |
+          api=$(grep -A1 'release(' app/build.gradle.kts | tr -d ' \n' | sed -nE 's/.*release\(([0-9]+)\)\{minorApiLevel=([0-9]+).*/\1.\2/p')
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-${api:-37.2}"
+
+      # Changes only the temporary copy on the build machine, never your repo.
+      - name: Allow arm64 APK for No Vulkan
+        run: |
+          f=app/build.gradle.kts
+          sed -i -E '/^val universalOnlyDistributions/ s/"noVulkan", *//' "$f"
+          # Turn off in-app updates: official APKs use a different signing key.
+          sed -i '/create("noVulkan")/,/}/ s/"ENABLE_UPDATE_FEATURE", "true"/"ENABLE_UPDATE_FEATURE", "false"/' "$f"
+          line=$(grep '^val universalOnlyDistributions' "$f" || true)
+          if [ -z "$line" ] || echo "$line" | grep -q noVulkan; then
+            echo "::error::Upstream changed app/build.gradle.kts. This workflow needs an update."
+            exit 1
+          fi
+
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleNoVulkanRelease -PtargetAbi=arm64-v8a -PenableX86=false --stacktrace --no-daemon --max-workers=2
+
+      - name: Sign and verify
+        run: |
+          set -euo pipefail
+          apk=$(find app/build/outputs/apk/noVulkan/release -name '*arm64-v8a*.apk' | head -n1)
+          if [ -z "$apk" ]; then echo "::error::No arm64 APK was built"; exit 1; fi
+
+          abis=$(unzip -Z1 "$apk" | grep '^lib/' | cut -d/ -f2 | sort -u)
+          if [ "$abis" != "arm64-v8a" ]; then echo "::error::Wrong ABIs: $abis"; exit 1; fi
+
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)apksigner
+          echo "$SIGNING_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/key.jks"
+          mkdir out
+          "$signer" sign --ks "$RUNNER_TEMP/key.jks" --ks-key-alias "$SIGNING_KEY_ALIAS" \
+            --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out out/mpvRx-no-vulkan-arm64-v8a.apk "$apk"
+          "$signer" verify out/mpvRx-no-vulkan-arm64-v8a.apk
+          rm "$RUNNER_TEMP/key.jks"
+          ls -lh out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mpvRx-no-vulkan-arm64-${{ github.run_number }}
+          path: out/*.apk
+          if-no-files-found: error
+          retention-days: 30
