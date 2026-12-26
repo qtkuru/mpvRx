@@ -1,0 +1,114 @@
+name: No Vulkan arm64 Lite v2 APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+      SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+      SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - name: Check signing secrets
+        run: |
+          for v in SIGNING_KEYSTORE SIGNING_KEY_ALIAS SIGNING_STORE_PASSWORD KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::Missing secret $v"; exit 1; fi
+          done
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Keeps dependencies and build cache for the next run.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Install compile SDK
+        run: |
+          api=$(grep -A1 'release(' app/build.gradle.kts | tr -d ' \n' | sed -nE 's/.*release\(([0-9]+)\)\{minorApiLevel=([0-9]+).*/\1.\2/p')
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-${api:-37.2}"
+
+      # Changes only the temporary copy on the build machine, never your repo.
+      - name: Make lite arm64 No Vulkan config
+        run: |
+          set -euo pipefail
+          f=app/build.gradle.kts
+          # arm64 split APK for No Vulkan
+          sed -i -E '/^val universalOnlyDistributions/ s/"noVulkan", *//' "$f"
+          # Drop yt-dlp and torrent streaming from No Vulkan
+          sed -i -E '/^val sideloadDistributions/ s/"noVulkan", *//' "$f"
+          # Turn off in-app updates: official APKs use a different signing key.
+          sed -i '/create("noVulkan")/,/}/ s/"ENABLE_UPDATE_FEATURE", "true"/"ENABLE_UPDATE_FEATURE", "false"/' "$f"
+          # Don't unpack native libraries at install (safe only without yt-dlp)
+          sed -i 's/useLegacyPackaging = true/useLegacyPackaging = false/' "$f"
+
+          for name in universalOnlyDistributions sideloadDistributions; do
+            line=$(grep "^val $name" "$f" || true)
+            if [ -z "$line" ] || echo "$line" | grep -q noVulkan; then
+              echo "::error::Upstream changed $name. This workflow needs an update."; exit 1
+            fi
+          done
+          grep -q 'useLegacyPackaging = false' "$f" || { echo "::error::Packaging setting not found"; exit 1; }
+          test -d app/src/playstore/java || { echo "::error::Placeholder sources not found"; exit 1; }
+
+          # Reuse the project's placeholder classes and drop unused BouncyCastle data
+          cat >> "$f" <<'GRADLE'
+
+          android {
+            sourceSets {
+              getByName("noVulkan") { kotlin.directories.add("src/playstore/java") }
+            }
+            packaging {
+              resources { excludes += "org/bouncycastle/pqc/**/*.properties" }
+            }
+          }
+          GRADLE
+
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleNoVulkanRelease -PtargetAbi=arm64-v8a -PenableX86=false --build-cache --stacktrace --no-daemon
+
+      - name: Sign and verify
+        run: |
+          set -euo pipefail
+          apk=$(find app/build/outputs/apk/noVulkan/release -name '*arm64-v8a*.apk' | head -n1)
+          if [ -z "$apk" ]; then echo "::error::No arm64 APK was built"; exit 1; fi
+
+          files=$(unzip -Z1 "$apk")
+          abis=$(echo "$files" | grep '^lib/' | cut -d/ -f2 | sort -u)
+          if [ "$abis" != "arm64-v8a" ]; then echo "::error::Wrong ABIs: $abis"; exit 1; fi
+          if echo "$files" | grep -E 'libtorrent4j|libpython|libytdl|libqjs|assets/ytdl/'; then
+            echo "::error::yt-dlp or torrent files are still in the APK"; exit 1
+          fi
+
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)apksigner
+          echo "$SIGNING_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/key.jks"
+          mkdir out
+          "$signer" sign --ks "$RUNNER_TEMP/key.jks" --ks-key-alias "$SIGNING_KEY_ALIAS" \
+            --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out out/mpvRx-no-vulkan-lite-arm64-v8a.apk "$apk"
+          "$signer" verify out/mpvRx-no-vulkan-lite-arm64-v8a.apk
+          rm "$RUNNER_TEMP/key.jks"
+          ls -lh out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mpvRx-no-vulkan-lite-arm64-${{ github.run_number }}
+          path: out/*.apk
+          if-no-files-found: error
+          compression-level: 9
+          retention-days: 30
