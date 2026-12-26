@@ -36,7 +36,11 @@ jobs:
           COMMIT: ${{ inputs.commit }}
         run: |
           if [ -n "$COMMIT" ]; then
-            target=$(git rev-parse --verify --quiet "origin/$COMMIT^{commit}" || git rev-parse --verify --quiet "$COMMIT^{commit}") \
+            # Also get commits and tags from the original repo (your copy may not have them)
+            git fetch --force --tags https://github.com/Riteshp2001/mpvRx '+refs/heads/*:refs/remotes/upstream/*'
+            target=$(git rev-parse --verify --quiet "origin/$COMMIT^{commit}" \
+              || git rev-parse --verify --quiet "$COMMIT^{commit}" \
+              || git rev-parse --verify --quiet "upstream/$COMMIT^{commit}") \
               || { echo "::error::Commit not found: $COMMIT"; exit 1; }
             git checkout --detach "$target"
           fi
