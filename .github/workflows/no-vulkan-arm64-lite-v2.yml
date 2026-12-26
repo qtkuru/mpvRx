@@ -7,6 +7,14 @@ on:
         description: 'Commit ID, branch or tag (leave empty for latest)'
         required: false
         type: string
+      disable_torrent:
+        description: 'Disable torrent streaming'
+        type: boolean
+        default: true
+      disable_ytdlp:
+        description: 'Disable yt-dlp (YouTube and site links)'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -62,40 +70,80 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-${api:-37.2}"
 
       # Changes only the temporary copy on the build machine, never your repo.
-      - name: Make lite arm64 No Vulkan config
+      - name: Apply chosen features
+        env:
+          OFF_TORRENT: ${{ inputs.disable_torrent }}
+          OFF_YTDLP: ${{ inputs.disable_ytdlp }}
         run: |
-          set -euo pipefail
-          f=app/build.gradle.kts
-          # arm64 split APK for No Vulkan
-          sed -i -E '/^val universalOnlyDistributions/ s/"noVulkan", *//' "$f"
-          # Drop yt-dlp and torrent streaming from No Vulkan
-          sed -i -E '/^val sideloadDistributions/ s/"noVulkan", *//' "$f"
-          # Turn off in-app updates: official APKs use a different signing key.
-          sed -i '/create("noVulkan")/,/}/ s/"ENABLE_UPDATE_FEATURE", "true"/"ENABLE_UPDATE_FEATURE", "false"/' "$f"
-          # Don't unpack native libraries at install (safe only without yt-dlp)
-          sed -i 's/useLegacyPackaging = true/useLegacyPackaging = false/' "$f"
+          python3 - <<'PY'
+          import os, re, shutil, pathlib
+          off_t = os.environ["OFF_TORRENT"] == "true"
+          off_y = os.environ["OFF_YTDLP"] == "true"
+          gradle = pathlib.Path("app/build.gradle.kts")
+          g = gradle.read_text()
 
-          for name in universalOnlyDistributions sideloadDistributions; do
-            line=$(grep "^val $name" "$f" || true)
-            if [ -z "$line" ] || echo "$line" | grep -q noVulkan; then
-              echo "::error::Upstream changed $name. This workflow needs an update."; exit 1
-            fi
-          done
-          grep -q 'useLegacyPackaging = false' "$f" || { echo "::error::Packaging setting not found"; exit 1; }
-          test -d app/src/playstore/java || { echo "::error::Placeholder sources not found"; exit 1; }
+          def sub(text, pattern, new):
+              text, n = re.subn(pattern, lambda m: new(m), text, count=1)
+              if n != 1:
+                  raise SystemExit(f"::error::Upstream code changed, not found: {pattern}")
+              return text
 
-          # Reuse the project's placeholder classes and drop unused BouncyCastle data
-          cat >> "$f" <<'GRADLE'
+          # arm64 split APK, and no in-app updates (different signing key)
+          g = sub(g, r'(val universalOnlyDistributions = setOf\()"noVulkan", *', lambda m: m[1])
+          g = sub(g, r'(create\("noVulkan"\)[^}]*?"ENABLE_UPDATE_FEATURE", )"true"', lambda m: m[1] + '"false"')
 
-          android {
-            sourceSets {
-              getByName("noVulkan") { kotlin.directories.add("src/playstore/java") }
-            }
-            packaging {
-              resources { excludes += "org/bouncycastle/pqc/**/*.properties" }
-            }
-          }
-          GRADLE
+          kt = lambda b: "true" if b else "false"
+          g = sub(g, r'"ENABLE_YTDLP", enableYtdlp\.toString\(\)',
+                  lambda m: f'"ENABLE_YTDLP", (enableYtdlp && !(name == "noVulkan" && {kt(off_y)})).toString()')
+          g = sub(g, r'"ENABLE_TORRENT", enableYtdlp\.toString\(\)',
+                  lambda m: f'"ENABLE_TORRENT", (enableYtdlp && !(name == "noVulkan" && {kt(off_t)})).toString()')
+          if off_y:
+              # yt-dlp payload and native helper are left out
+              g = sub(g, r'-DMPVRX_ENABLE_YTDLP=\$\{if \(enableYtdlp\)',
+                      lambda m: '-DMPVRX_ENABLE_YTDLP=${if (enableYtdlp && name != "noVulkan")')
+              g = sub(g, r'assets\.directories\.add\("src/ytdlp/assets"\)\s*jniLibs\.directories\.add\("src/ytdlp/jniLibs"\)',
+                      lambda m: 'if (flavor != "noVulkan") {\n          assets.directories.add("src/ytdlp/assets")\n          jniLibs.directories.add("src/ytdlp/jniLibs")\n        }')
+              # no executables left, so libraries don't need unpacking at install
+              g = sub(g, r'useLegacyPackaging = true', lambda m: 'useLegacyPackaging = false')
+          if off_t:
+              g = sub(g, r'sideloadDistributions\.forEach(?= \{ flavor ->\s*"\$\{flavor\}Implementation"\(libs\.libtorrent4j\))',
+                      lambda m: 'sideloadDistributions.filter { it != "noVulkan" }.forEach')
+          g += '\nandroid {\n  packaging {\n    resources { excludes += "org/bouncycastle/pqc/**/*.properties" }\n  }\n}\n'
+          gradle.write_text(g)
+
+          # Swap disabled features for the project's own placeholder classes
+          def stub(folder):
+              rel = "java/app/gyrolet/mpvrx/" + folder
+              src = pathlib.Path("app/src/playstore") / rel
+              dst = pathlib.Path("app/src/sideload") / rel
+              if not src.is_dir() or not dst.is_dir():
+                  raise SystemExit(f"::error::Folder missing for {folder}")
+              shutil.rmtree(dst)
+              shutil.copytree(src, dst)
+
+          manifest = pathlib.Path("app/src/sideload/AndroidManifest.xml")
+          x = manifest.read_text()
+          if off_t:
+              stub("domain/torrent")
+              stub("ui/torrent")
+              x = sub(x, r'<activity\s+android:name="\.ui\.torrent\.TorrentSelectionActivity"[\s\S]*?</activity>', lambda m: "")
+          if off_y:
+              stub("domain/download")
+              stub("ui/player/ytdlp")
+              x = sub(x, r'<service\s+android:name="\.domain\.download\.YtdlpDownloadService"[\s\S]*?/>', lambda m: "")
+              # keep "Share link to mpvRx" for direct video links
+              share = ('<activity android:name=".ui.player.PlayerActivity"><intent-filter>'
+                       '<action android:name="android.intent.action.SEND" />'
+                       '<category android:name="android.intent.category.DEFAULT" />'
+                       '<data android:mimeType="text/plain" /></intent-filter></activity>')
+              x = sub(x, r'<activity-alias\s+android:name="\.ui\.player\.WebStreamLinksActivityAlias"[\s\S]*?</activity-alias>', lambda m: share)
+          manifest.write_text(x)
+
+          state = lambda off: "Disabled" if off else "Kept"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(f"| Feature | This build |\n|---|---|\n| Torrent streaming | {state(off_t)} |\n| yt-dlp | {state(off_y)} |\n")
+          print("Torrent:", state(off_t), "| yt-dlp:", state(off_y))
+          PY
 
       - name: Build
         run: |
@@ -103,6 +151,9 @@ jobs:
           ./gradlew :app:assembleNoVulkanRelease -PtargetAbi=arm64-v8a -PenableX86=false --build-cache --stacktrace --no-daemon
 
       - name: Sign and verify
+        env:
+          OFF_TORRENT: ${{ inputs.disable_torrent }}
+          OFF_YTDLP: ${{ inputs.disable_ytdlp }}
         run: |
           set -euo pipefail
           apk=$(find app/build/outputs/apk/noVulkan/release -name '*arm64-v8a*.apk' | head -n1)
@@ -111,9 +162,12 @@ jobs:
           files=$(unzip -Z1 "$apk")
           abis=$(echo "$files" | grep '^lib/' | cut -d/ -f2 | sort -u)
           if [ "$abis" != "arm64-v8a" ]; then echo "::error::Wrong ABIs: $abis"; exit 1; fi
-          if echo "$files" | grep -E 'libtorrent4j|libpython|libytdl|libqjs|assets/ytdl/'; then
-            echo "::error::yt-dlp or torrent files are still in the APK"; exit 1
-          fi
+          check() { # name, disabled?, file pattern
+            if echo "$files" | grep -qE "$3"; then present=true; else present=false; fi
+            if [ "$present" = "$2" ]; then echo "::error::$1 does not match your choice"; exit 1; fi
+          }
+          check "Torrent" "$OFF_TORRENT" 'libtorrent4j'
+          check "yt-dlp" "$OFF_YTDLP" 'libpython|libytdl|libqjs|assets/ytdl/'
 
           signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)apksigner
           echo "$SIGNING_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/key.jks"
