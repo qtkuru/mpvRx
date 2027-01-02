@@ -11,9 +11,6 @@
 
 package app.gyrolet.mpvrx.presentation.components
 
-import androidx.compose.runtime.DisposableEffect
-import app.gyrolet.mpvrx.presentation.crash.UiDiagnostics
-
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector
@@ -56,7 +53,6 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -73,6 +69,7 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +105,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.R
+import app.gyrolet.mpvrx.presentation.crash.UiDiagnostics
 import app.gyrolet.mpvrx.ui.icons.AppIcon
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.liquidglass.LocalKyantPlayerBackdrop
@@ -119,6 +117,7 @@ import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusGroup
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import app.gyrolet.mpvrx.ui.player.controls.components.tvInitialFocus
 import app.gyrolet.mpvrx.ui.theme.AppMotion
+import app.gyrolet.mpvrx.ui.theme.AppShapeScale
 import app.gyrolet.mpvrx.ui.theme.LocalMotionPolicy
 import app.gyrolet.mpvrx.ui.theme.MotionPolicy
 import app.gyrolet.mpvrx.ui.tv.TvSafeArea
@@ -152,7 +151,19 @@ fun PlayerSheet(
   content: @Composable () -> Unit,
 ) {
   if (LocalPlaybackSheets.current) {
-    PlaybackOptions(onDismissRequest, confirmDismiss, title, subtitle, leadingIcon, modifier, customMaxWidth, actions, overlayCloseButton, useFrostedGlass, content)
+    PlaybackOptions(
+      onDismissRequest,
+      confirmDismiss,
+      title,
+      subtitle,
+      leadingIcon,
+      modifier,
+      customMaxWidth,
+      actions,
+      overlayCloseButton,
+      useFrostedGlass,
+      content,
+    )
     return
   }
   val window = sheetWindow()
@@ -487,10 +498,10 @@ fun PlayerSheetDragHandle(
   ) {
     Box(
       Modifier
-        .size(width = 34.dp, height = 4.dp)
+        .size(width = 40.dp, height = 4.dp)
         .background(
-          if (visible) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f) else Color.Transparent,
-          RoundedCornerShape(2.dp),
+          if (visible) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f) else Color.Transparent,
+          AppShapeScale.full,
         ),
     )
   }
@@ -557,7 +568,7 @@ fun PlayerSheetHeader(
             if (subtitle != null) {
               Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -591,8 +602,12 @@ fun PlayerSheetSectionHeader(
   modifier: Modifier = Modifier,
 ) {
   if (LocalOverlayStyle.current) {
-    Text(title, modifier.padding(horizontal = 12.dp, vertical = 10.dp).semantics { heading() },
-      color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+    Text(
+      title,
+      modifier.padding(horizontal = 12.dp, vertical = 10.dp).semantics { heading() },
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      style = MaterialTheme.typography.labelLarge,
+    )
     return
   }
   Row(

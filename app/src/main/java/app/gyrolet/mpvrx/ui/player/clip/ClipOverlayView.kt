@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,15 +85,15 @@ import androidx.lifecycle.findViewTreeViewModelStoreOwner
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.presentation.components.AppComboBox
 import app.gyrolet.mpvrx.presentation.components.RepeatingIconButton
-import app.gyrolet.mpvrx.ui.components.IconSwitch
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.Panels
 import app.gyrolet.mpvrx.ui.player.PlaybackSession
 import app.gyrolet.mpvrx.ui.player.PlayerActivity
 import app.gyrolet.mpvrx.ui.player.PlayerViewModel
+import app.gyrolet.mpvrx.ui.player.controls.components.panels.PanelControl
 import app.gyrolet.mpvrx.ui.player.controls.components.panels.PlaybackPanel
 import app.gyrolet.mpvrx.ui.player.controls.components.panels.PlaybackPanelHeader
-import app.gyrolet.mpvrx.ui.player.controls.components.panels.PanelControl
+import app.gyrolet.mpvrx.ui.player.controls.components.sheets.PlaybackSwitchRow
 import app.gyrolet.mpvrx.ui.theme.AppConnectedControlShapeTokens
 import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
 import app.gyrolet.mpvrx.ui.theme.MpvrxTheme
@@ -114,6 +114,7 @@ import app.gyrolet.mpvrx.ui.icons.Icon as AppIcon
 
 private const val MIN_CLIP_SECONDS = 0.05
 
+@Immutable
 private data class ClipPanelState(
   val clipDuration: String? = null,
   val startSeconds: Float = 0f,
@@ -1314,24 +1315,7 @@ private fun ClipSwitchRow(
   enabled: Boolean,
   onCheckedChange: (Boolean) -> Unit,
 ) {
-  Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
-        .heightIn(min = 56.dp)
-        .padding(start = 16.dp, end = 12.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(
-      text = title,
-      style = MaterialTheme.typography.bodyLarge,
-      color =
-        if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-      modifier = Modifier.weight(1f),
-    )
-    IconSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
-  }
+  PlaybackSwitchRow(title, checked, enabled, onCheckedChange)
 }
 
 private const val CLIP_NUDGE_SECONDS = 0.1f

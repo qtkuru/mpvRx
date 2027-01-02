@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,7 +49,6 @@ import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.presentation.components.AppPickerSheet
 import app.gyrolet.mpvrx.presentation.components.PlayerSheetAction
 import app.gyrolet.mpvrx.presentation.components.PlayerSheetSearchField
-import app.gyrolet.mpvrx.presentation.components.TrackShape
 import app.gyrolet.mpvrx.presentation.components.TrackSheet
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.TrackNode
@@ -56,12 +57,15 @@ import app.gyrolet.mpvrx.ui.player.controls.components.panels.TrackSyncRow
 import app.gyrolet.mpvrx.ui.player.controls.components.rememberTvInitialFocusRequester
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import app.gyrolet.mpvrx.ui.player.controls.components.tvInitialFocus
+import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
+import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
 import app.gyrolet.mpvrx.ui.theme.appPressFeedback
+import app.gyrolet.mpvrx.ui.theme.connectedShape
 import app.gyrolet.mpvrx.ui.theme.spacing
 import app.gyrolet.mpvrx.ui.utils.rememberAppHaptics
-import java.util.Locale
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import java.util.Locale
 
 sealed class SubtitleItem {
   data class Track(
@@ -80,6 +84,9 @@ sealed class SubtitleItem {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SubtitlesSheet(
+  captionPanel: @Composable (() -> Unit) -> Unit,
+  captionRunning: Boolean,
+  showGeneration: Boolean,
   tracks: ImmutableList<TrackNode>,
   onToggleSubtitle: (Int) -> Unit,
   isSubtitleSelected: (Int) -> Boolean,
@@ -90,33 +97,32 @@ fun SubtitlesSheet(
   onOpenOnlineSearch: () -> Unit,
   onDismissRequest: () -> Unit,
   onTranslateSubtitle: (TrackNode, String) -> Unit,
-  onGenerateSubtitle: () -> Unit,
-  onStartRealtimeSubtitle: (String) -> Unit,
-  onStopRealtimeSubtitle: () -> Unit,
   onCancelTranslation: () -> Unit,
   isTranslating: Boolean,
   translationProgress: Float,
   translationStatus: String,
-  realtimeSubsStatus: String,
   translationEnabled: Boolean,
-  isGeneratingSubtitles: Boolean,
-  isRealtimeSubsActive: Boolean,
-  realtimeSubsProgress: Float,
-  subtitleGenerationProgress: Float,
-  subtitleGenerationStatus: String,
   translatingTrackId: Int? = null,
   translatingTrackName: String = "",
   autoTranslateLanguages: String = "",
   aiEnabled: Boolean = true,
-  realtimeSubsEnabled: Boolean = true,
   subtitlesOff: Boolean = false,
   onDisableSubtitles: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val initialFocusRequester = rememberTvInitialFocusRequester()
-  val languages = remember(tracks) {
-    tracks.mapNotNull { it.effectiveLang?.trim()?.lowercase(Locale.ROOT)?.takeIf(String::isNotEmpty) }.distinct().sorted()
-  }
+  val languages =
+    remember(tracks) {
+      tracks
+        .mapNotNull {
+          it.effectiveLang
+            ?.trim()
+            ?.lowercase(
+              Locale.ROOT,
+            )?.takeIf(String::isNotEmpty)
+        }.distinct()
+        .sorted()
+    }
   var filter by remember(languages) { mutableStateOf<String?>(null) }
   val items =
     remember(tracks, filter) {
@@ -140,6 +146,8 @@ fun SubtitlesSheet(
 
       list.toImmutableList()
     }
+
+  val rowShapes = remember(items) { playerConnectedEntryShapes(items) { it is SubtitleItem.Track } }
 
   val configuredLanguages =
     remember(autoTranslateLanguages) {
@@ -255,9 +263,8 @@ fun SubtitlesSheet(
 
   var langSearch by remember { mutableStateOf("") }
   var showLanguagePicker by remember { androidx.compose.runtime.mutableStateOf<TrackNode?>(null) }
-  var showRealtimeLanguagePicker by remember { mutableStateOf(false) }
 
-  if (showLanguagePicker != null || showRealtimeLanguagePicker) {
+  if (showLanguagePicker != null) {
     val languagesToShow =
       remember(configuredLanguages, langSearch) {
         val source =
@@ -275,7 +282,6 @@ fun SubtitlesSheet(
     AppPickerSheet(
       onDismissRequest = {
         showLanguagePicker = null
-        showRealtimeLanguagePicker = false
         langSearch = ""
       },
       title =
@@ -285,7 +291,6 @@ fun SubtitlesSheet(
       actions = {
         androidx.compose.material3.TextButton(onClick = {
           showLanguagePicker = null
-          showRealtimeLanguagePicker = false
           langSearch = ""
         }) {
           Text(
@@ -311,13 +316,8 @@ fun SubtitlesSheet(
                 Modifier
                   .fillMaxWidth()
                   .clickable {
-                    if (showRealtimeLanguagePicker) {
-                      onStartRealtimeSubtitle(lang)
-                    } else {
-                      showLanguagePicker?.let { track -> onTranslateSubtitle(track, lang) }
-                    }
+                    showLanguagePicker?.let { track -> onTranslateSubtitle(track, lang) }
                     showLanguagePicker = null
-                    showRealtimeLanguagePicker = false
                     langSearch = ""
                   }.padding(MaterialTheme.spacing.medium),
             )
@@ -337,37 +337,55 @@ fun SubtitlesSheet(
     }
   }
 
+  var showCaptions by remember(showGeneration) {
+    androidx.compose.runtime.mutableStateOf(showGeneration && captionRunning)
+  }
   TrackSheet(
     onDismissRequest = onDismissRequest,
+    detail =
+      if (showCaptions) {
+        { captionPanel { showCaptions = false } }
+      } else {
+        null
+      },
     title = stringResource(R.string.btn_label_subtitles),
     modifier = modifier,
     adjustmentsFirst = true,
-    hasLanguages = languages.size > 1,
-    languages = {
+    hasLanguages = !showCaptions && languages.size > 1,
+    languages = { layout ->
       item { TrackSectionTitle(stringResource(R.string.pref_subtitles_search_languages)) }
-      items(listOf<String?>(null) + languages, key = { "lang:" + it.orEmpty() }) { code ->
+      itemsIndexed(listOf<String?>(null) + languages, key = { _, code -> "lang:" + code.orEmpty() }) { index, code ->
+        val shape = connectedShape(index, languages.size + 1, layout)
         val active = code == filter
-        val label = if (code == null) stringResource(R.string.track_all_languages) else {
-          remember(code, Locale.getDefault()) {
-            Locale.forLanguageTag(code).displayLanguage.takeIf { it.isNotBlank() } ?: code
+        val label =
+          if (code == null) {
+            stringResource(R.string.track_all_languages)
+          } else {
+            remember(code, Locale.getDefault()) {
+              Locale.forLanguageTag(code).displayLanguage.takeIf { it.isNotBlank() } ?: code
+            }
           }
-        }
         Text(
           text = label,
           color = trackInk(active),
           style = MaterialTheme.typography.titleMedium,
-          modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-            .tvFocusHighlight(TrackShape).clip(TrackShape)
-            .background(trackSurface(active))
-            .selectable(selected = active, role = Role.RadioButton) { filter = code }
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .padding(vertical = 2.dp)
+              .tvFocusHighlight(shape)
+              .clip(shape)
+              .background(trackSurface(active))
+              .playerSheetOutline(shape, active)
+              .selectable(selected = active, role = Role.RadioButton) { filter = code }
+              .padding(horizontal = 12.dp, vertical = 12.dp),
         )
       }
     },
     tracks = {
-      items(
+      itemsIndexed(
         items,
-        key = { item ->
+        key = { _, item ->
           when (item) {
             is SubtitleItem.Track -> item.node.id
             is SubtitleItem.Header -> item.title
@@ -375,12 +393,14 @@ fun SubtitlesSheet(
             is SubtitleItem.Divider -> "divider"
           }
         },
-        contentType = { item -> item.javaClass.simpleName },
-      ) { item ->
+        contentType = { _, item -> item.javaClass.simpleName },
+      ) { index, item ->
         when (item) {
           is SubtitleItem.Track -> {
             val track = item.node
+            // Only consecutive tracks within the same section connect; headers and Off break groups.
             SubtitleTrackRow(
+              shape = checkNotNull(rowShapes[index]),
               track = track,
               isSelected = isSubtitleSelected(track.id),
               selectionIndicator = subtitleSelectionIndicator(track.id),
@@ -406,7 +426,7 @@ fun SubtitlesSheet(
           }
           is SubtitleItem.Off -> {
             val haptics = rememberAppHaptics()
-            val shape = TrackShape
+            val shape = connectedShape(0, 1, ConnectedLayout.Vertical)
             Surface(
               modifier =
                 Modifier
@@ -421,6 +441,7 @@ fun SubtitlesSheet(
                   },
               shape = shape,
               color = trackSurface(subtitlesOff),
+              border = playerSheetBorder(subtitlesOff),
             ) {
               Row(
                 modifier =
@@ -457,41 +478,38 @@ fun SubtitlesSheet(
     },
     adjustments = {
       item(key = "subtitle_actions") {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+          Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+          verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
+        ) {
+          val actionCount = if (showGeneration) 4 else 3
           PlaybackActionRow(
             Icons.RoundedFilled.Search,
             stringResource(R.string.pref_subtitle_search_title),
             onOpenOnlineSearch,
+            shape = connectedShape(0, actionCount, ConnectedLayout.Vertical),
           )
-          PlaybackActionRow(Icons.RoundedFilled.Add, stringResource(R.string.player_sheets_add_ext_sub), onAddSubtitle)
+          PlaybackActionRow(
+            Icons.RoundedFilled.Add,
+            stringResource(R.string.player_sheets_add_ext_sub),
+            onAddSubtitle,
+            shape = connectedShape(1, actionCount, ConnectedLayout.Vertical),
+          )
+          if (showGeneration) {
+            PlaybackActionRow(
+              Icons.RoundedFilled.Subtitles,
+              stringResource(R.string.tiny_captions),
+              { showCaptions = !showCaptions },
+              highlighted = showCaptions,
+              shape = connectedShape(2, actionCount, ConnectedLayout.Vertical),
+            )
+          }
           PlaybackActionRow(
             Icons.RoundedFilled.Palette,
             stringResource(R.string.player_sheets_subtitles_settings_title),
             onOpenSubtitleSettings,
+            shape = connectedShape(actionCount - 1, actionCount, ConnectedLayout.Vertical),
           )
-          if (aiEnabled && realtimeSubsEnabled) {
-            PlaybackActionRow(
-              icon = if (isRealtimeSubsActive) Icons.RoundedFilled.Close else Icons.RoundedFilled.Translate,
-              label = stringResource(R.string.pref_stt_title),
-              onClick = {
-                if (isRealtimeSubsActive) {
-                  onStopRealtimeSubtitle()
-                } else if (configuredLanguages.isEmpty()) {
-                  onStartRealtimeSubtitle("")
-                } else if (configuredLanguages.size == 1) {
-                  onStartRealtimeSubtitle(codeToName[configuredLanguages.first()] ?: configuredLanguages.first())
-                } else {
-                  showRealtimeLanguagePicker = true
-                }
-              },
-            )
-            PlaybackActionRow(
-              icon = Icons.RoundedFilled.Subtitles,
-              label = stringResource(R.string.ui_include_auto_generated_subtitles),
-              onClick = onGenerateSubtitle,
-              enabled = !isGeneratingSubtitles,
-            )
-          }
         }
       }
       item(key = "track_sync") {
@@ -531,48 +549,6 @@ fun SubtitlesSheet(
           }
         }
       }
-
-      if (aiEnabled && isGeneratingSubtitles) {
-        item(key = "subtitle_generation_progress") {
-          androidx.compose.foundation.layout.Column(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Text(
-              "${subtitleGenerationStatus.ifBlank {
-                "Generating subtitles"
-              }}... ${(subtitleGenerationProgress * 100).toInt()}%",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.primary,
-            )
-            LinearProgressIndicator(
-              progress = { subtitleGenerationProgress.coerceIn(0f, 1f) },
-              modifier = Modifier.fillMaxWidth(),
-            )
-          }
-        }
-      }
-
-      if (aiEnabled && isRealtimeSubsActive) {
-        item(key = "realtime_subtitle_progress") {
-          Column(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Text(
-              realtimeSubsStatus.ifBlank { stringResource(R.string.pref_stt_title) },
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.primary,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
-            )
-            LinearProgressIndicator(
-              progress = { realtimeSubsProgress.coerceIn(0f, 1f) },
-              modifier = Modifier.fillMaxWidth(),
-            )
-          }
-        }
-      }
     },
   )
 }
@@ -590,11 +566,11 @@ fun SubtitleTrackRow(
   translationEnabled: Boolean,
   isCurrentlyTranslating: Boolean = false,
   modifier: Modifier = Modifier,
+  shape: Shape = connectedShape(0, 1, ConnectedLayout.Vertical),
 ) {
   val haptics = rememberAppHaptics()
   val interactionSource = remember { MutableInteractionSource() }
   val pressed by interactionSource.collectIsPressedAsState()
-  val shape = TrackShape
   val containerColor = trackSurface(isSelected, pressed)
   val badges = subtitleTrackBadges(track, selectionIndicator, isExternal)
   val toggleModifier =
@@ -620,6 +596,7 @@ fun SubtitleTrackRow(
         .then(if (isExternal) Modifier.clip(shape) else toggleModifier),
     shape = shape,
     color = containerColor,
+    border = playerSheetBorder(isSelected),
     contentColor = trackInk(isSelected),
   ) {
     Row(
@@ -631,7 +608,8 @@ fun SubtitleTrackRow(
           Modifier
             .weight(1f)
             .then(if (isExternal) toggleModifier else Modifier)
-            .heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {

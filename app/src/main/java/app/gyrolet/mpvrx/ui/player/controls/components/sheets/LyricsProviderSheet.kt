@@ -51,9 +51,12 @@ import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.domain.lyrics.LyricsProvider
 import app.gyrolet.mpvrx.domain.lyrics.LyricsTiming
+import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.presentation.components.AppDropdownMenu
 import app.gyrolet.mpvrx.presentation.components.AppDropdownMenuItem
 import app.gyrolet.mpvrx.presentation.components.PlayerSheet
+import app.gyrolet.mpvrx.repository.ai.asrLanguage
+import app.gyrolet.mpvrx.repository.ai.asrModel
 import app.gyrolet.mpvrx.ui.icons.AppIcon
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
@@ -61,6 +64,7 @@ import app.gyrolet.mpvrx.ui.player.PlaybackSession
 import app.gyrolet.mpvrx.ui.player.PlayerViewModel
 import app.gyrolet.mpvrx.ui.player.Sheets
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
+import app.gyrolet.mpvrx.ui.preferences.speechLanguageLabel
 import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
 import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
 import app.gyrolet.mpvrx.ui.theme.appPressFeedback
@@ -91,6 +95,19 @@ fun LyricsProviderSheet(
   val playback by PlaybackSession.state.collectAsState()
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+
+  val speech by org.koin.compose
+    .koinInject<app.gyrolet.mpvrx.preferences.AiPreferences>()
+    .globalEnabled
+    .collectAsState()
+  val generated = speech && state.originalLyrics?.generatedOffline == true
+  val offset = if (speech) 1 else 0
+  var manage by remember { mutableStateOf(false) }
+  if (manage && speech) {
+    app.gyrolet.mpvrx.ui.player
+      .LyricsGenerationSheet(viewModel) { manage = false }
+    return
+  }
 
   PlayerSheet(
     onDismissRequest,
@@ -175,7 +192,7 @@ fun LyricsProviderSheet(
       verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
     ) {
       item(key = "auto") {
-        val status = autoStatus(state)
+        val status = if (generated) ProviderStatus.UNFETCHED else autoStatus(state)
         ProviderRow(
           title = stringResource(R.string.lyrics_provider_auto),
           subtitle =
@@ -196,20 +213,75 @@ fun LyricsProviderSheet(
           enabled = state.onlineEnabled,
           onClick = { viewModel.switchLyricsProvider(null) },
           groupIndex = 0,
-          groupSize = LyricsProvider.available.size + 1,
+          groupSize = LyricsProvider.available.size + 1 + offset,
         )
       }
 
+      if (speech) {
+        item(key = "tinyasr") {
+          val progress by viewModel.offlineProgress.collectAsState()
+          val language = remember(context, progress) { asrLanguage(context) }
+          val installed = asrModel(context, language).isFile
+          val running = progress != null
+          val status =
+            when {
+              running -> ProviderStatus.FETCHING
+              generated -> ProviderStatus.CURRENT
+              else -> ProviderStatus.UNFETCHED
+            }
+          val generate: () -> Unit = {
+            if (running || installed) {
+              viewModel.toggleOfflineGeneration(true)
+            } else {
+              manage = true
+            }
+          }
+          ProviderRow(
+            title = "TinyASR",
+            subtitle = progress ?: speechLanguageLabel(language),
+            status = status,
+            autoRow = true,
+            groupIndex = 1,
+            groupSize = LyricsProvider.available.size + 2,
+            onClick = { manage = true },
+            controls = {
+              if (!running) {
+                androidx.compose.material3.FilledTonalButton(
+                  onClick = { viewModel.toggleOfflineGeneration(true, detect = true) },
+                  contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                  Text(stringResource(R.string.speech_detect_only))
+                }
+              }
+              androidx.compose.material3.TextButton(
+                onClick = generate,
+                contentPadding = PaddingValues(horizontal = 6.dp),
+              ) {
+                Text(stringResource(if (running) R.string.tiny_cancel else R.string.tiny_start))
+              }
+            },
+          )
+        }
+      }
       itemsIndexed(LyricsProvider.available, key = { _, provider -> provider.name }) { index, provider ->
-        val status = providerStatus(provider, state)
+        val status =
+          providerStatus(provider, state).let {
+            if (generated &&
+              it == ProviderStatus.CURRENT
+            ) {
+              ProviderStatus.FOUND
+            } else {
+              it
+            }
+          }
         ProviderRow(
           title = provider.label,
           subtitle = statusText(status, state.providerTimings[provider]),
           status = status,
           enabled = state.onlineEnabled,
           onClick = { viewModel.switchLyricsProvider(provider) },
-          groupIndex = index + 1,
-          groupSize = LyricsProvider.available.size + 1,
+          groupIndex = index + 1 + offset,
+          groupSize = LyricsProvider.available.size + 1 + offset,
         )
       }
     }
@@ -308,12 +380,13 @@ private fun ProviderRow(
   enabled: Boolean = true,
   groupIndex: Int = 0,
   groupSize: Int = 1,
+  controls: (@Composable () -> Unit)? = null,
 ) {
   val haptics = rememberAppHaptics()
   val colors = MaterialTheme.colorScheme
   val current = status == ProviderStatus.CURRENT
   // A finished empty answer cannot be improved by asking again; a failure can.
-  val tappable = enabled && !current && status != ProviderStatus.MISSING
+  val tappable = enabled && (!current || controls != null) && status != ProviderStatus.MISSING
   val interactionSource = remember { MutableInteractionSource() }
   val pressed by interactionSource.collectIsPressedAsState()
   val container =
@@ -353,11 +426,12 @@ private fun ProviderRow(
         ),
     shape = shape,
     color = container,
+    border = playerSheetBorder(current),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      horizontalArrangement = Arrangement.spacedBy(if (controls == null) 12.dp else 6.dp),
     ) {
       StatusBadge(status = status, autoRow = autoRow)
       Column(modifier = Modifier.weight(1f)) {
@@ -387,6 +461,7 @@ private fun ProviderRow(
           overflow = TextOverflow.Ellipsis,
         )
       }
+      controls?.invoke()
     }
   }
 }

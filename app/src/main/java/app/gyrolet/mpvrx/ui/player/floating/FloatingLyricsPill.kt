@@ -83,6 +83,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLocaleList
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -99,7 +100,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.platform.LocalLocaleList
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -195,6 +195,7 @@ internal class FloatingPillState {
   var touchTick by mutableIntStateOf(0)
 }
 
+@Stable
 internal interface FloatingPillHost {
   fun reserveFrame(
     shape: FloatingPillShape,
@@ -944,6 +945,7 @@ private data class PillStop(
   val top: Int,
 )
 
+@Immutable
 private data class PillScript(
   val generation: Long,
   val rows: List<PillRow>,
@@ -1061,12 +1063,14 @@ private fun pillScript(
   return PillScript(model.generation, rows, stops, 2)
 }
 
+@Immutable
 private data class PreparedRow(
   val row: PillRow,
   val layout: TextLayoutResult,
   val spans: List<LyricWordSpan>,
 )
 
+@Immutable
 private data class PreparedScript(
   val script: PillScript,
   val rows: List<PreparedRow>,

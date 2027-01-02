@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import app.gyrolet.mpvrx.ui.components.rememberPopupBlur
 import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
+import app.gyrolet.mpvrx.ui.theme.AppShapeScale
 import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
 import app.gyrolet.mpvrx.ui.theme.appDialogEnter
 import app.gyrolet.mpvrx.ui.theme.rememberConnectedShape
@@ -90,7 +91,9 @@ fun AppAlertDialog(
     ) {
       Column(
         modifier =
-          Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = maximumHeight)
+          Modifier
+            .widthIn(min = 280.dp, max = 560.dp)
+            .heightIn(max = maximumHeight)
             .padding(if (compactHeight) 4.dp else 8.dp),
         verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
       ) {
@@ -108,7 +111,7 @@ fun AppAlertDialog(
             ) {
               if (icon != null) {
                 Surface(
-                  shape = MaterialTheme.shapes.largeIncreased,
+                  shape = AppShapeScale.full,
                   color = Color.Transparent,
                   contentColor = iconContentColor,
                 ) {
@@ -133,7 +136,8 @@ fun AppAlertDialog(
             contentColor = textContentColor,
           ) {
             Box(
-              Modifier.padding(sectionPadding)
+              Modifier
+                .padding(sectionPadding)
                 .then(if (scrollableBody) Modifier.verticalScroll(bodyScrollState) else Modifier),
             ) {
               ProvideTextStyle(MaterialTheme.typography.bodyLarge) { text() }

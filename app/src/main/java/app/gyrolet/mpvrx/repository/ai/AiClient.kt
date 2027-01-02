@@ -61,12 +61,12 @@ internal fun OkHttpClient.withAiChatTimeouts(): OkHttpClient =
     .writeTimeout(60, TimeUnit.SECONDS)
     .build()
 
-/** Longer read/write timeouts for audio uploads to transcription endpoints. */
+/** Audio transcription sends a larger request and can take longer than chat. */
 internal fun OkHttpClient.withAiUploadTimeouts(): OkHttpClient =
-  newBuilder()
-    .connectTimeout(60, TimeUnit.SECONDS)
+  withAiChatTimeouts()
+    .newBuilder()
+    .writeTimeout(120, TimeUnit.SECONDS)
     .readTimeout(180, TimeUnit.SECONDS)
-    .writeTimeout(180, TimeUnit.SECONDS)
     .build()
 
 internal fun bearerGetRequest(

@@ -62,7 +62,13 @@ object UiDiagnostics {
     preferences: AdvancedPreferences,
   ) {
     // Remove the obsolete duplicate log left by previous versions.
-    scope.launch(Dispatchers.IO) { runCatching { File(context.filesDir, "ui-diagnostics.log").delete() } }
+    scope.launch(Dispatchers.IO) {
+      try {
+        File(context.filesDir, "ui-diagnostics.log").delete()
+      } catch (_: SecurityException) {
+        // Cleanup is best effort; diagnostics must still initialize.
+      }
+    }
     refreshRateHz =
       runCatching {
         val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
@@ -70,7 +76,10 @@ object UiDiagnostics {
         windowManager?.defaultDisplay?.refreshRate
       }.getOrNull()?.takeIf { it > 0f } ?: 60f
     scope.launch(Dispatchers.Main.immediate) {
-      preferences.uiDiagnosticsEnabled.changes().distinctUntilChanged().collect { setEnabled(it) }
+      preferences.uiDiagnosticsEnabled
+        .changes()
+        .distinctUntilChanged()
+        .collect { setEnabled(it) }
     }
   }
 
@@ -200,7 +209,10 @@ object UiDiagnostics {
   }
 
   private fun where(): String =
-    currentSheet.takeIf { sheetActivity == currentActivity } ?: (currentScreen.takeIf { screenActivity == currentActivity }) ?: currentActivity ?: "unknown"
+    currentSheet.takeIf { sheetActivity == currentActivity }
+      ?: (currentScreen.takeIf { screenActivity == currentActivity })
+      ?: currentActivity
+      ?: "unknown"
 
   private fun flushSummaries() {
     for ((name, stats) in windows) {
@@ -215,7 +227,11 @@ object UiDiagnostics {
     private var stalls = 0L
     private var maxMs = 0.0
 
-    fun record(frameMs: Double, isJank: Boolean, isStall: Boolean) {
+    fun record(
+      frameMs: Double,
+      isJank: Boolean,
+      isStall: Boolean,
+    ) {
       frames++
       if (isJank) jank++
       if (isStall) stalls++
@@ -229,8 +245,7 @@ object UiDiagnostics {
       maxMs = 0.0
     }
 
-    override fun toString(): String =
-      "frames=$frames jank=$jank stalls=$stalls maxFrameMs=${formatMs(maxMs)}"
+    override fun toString(): String = "frames=$frames jank=$jank stalls=$stalls maxFrameMs=${formatMs(maxMs)}"
   }
 
   private fun formatMs(value: Double): String = String.format(Locale.US, "%.1f", value)

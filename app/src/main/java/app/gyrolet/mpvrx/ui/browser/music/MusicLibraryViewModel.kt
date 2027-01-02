@@ -6,6 +6,7 @@ package app.gyrolet.mpvrx.ui.browser.music
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.gyrolet.mpvrx.database.entities.PlaylistEntity
@@ -37,6 +38,7 @@ import org.koin.core.component.inject
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
+@Stable
 class MusicLibraryViewModel :
   ViewModel(),
   KoinComponent {
@@ -558,7 +560,11 @@ private inline fun <T> List<T>.sortedByLowercase(crossinline key: (T) -> String)
 
 /** Splits a search query into its whitespace-separated keywords, lowercased for matching. */
 private fun searchTokens(query: String): List<String> =
-  query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+  query
+    .trim()
+    .lowercase()
+    .split(Regex("\\s+"))
+    .filter { it.isNotEmpty() }
 
 /**
  * Keyword search: every token must appear somewhere in [fields], in any order and with words
@@ -566,7 +572,10 @@ private fun searchTokens(query: String): List<String> =
  * search. The fields are joined with a space first, so a token can match in any field but never
  * accidentally span two fields.
  */
-private fun matchesSearchTokens(tokens: List<String>, vararg fields: String): Boolean {
+private fun matchesSearchTokens(
+  tokens: List<String>,
+  vararg fields: String,
+): Boolean {
   val haystack = fields.joinToString(" ").lowercase()
   return tokens.all { haystack.contains(it) }
 }

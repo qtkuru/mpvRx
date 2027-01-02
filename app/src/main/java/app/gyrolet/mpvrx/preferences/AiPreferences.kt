@@ -9,6 +9,7 @@
 
 package app.gyrolet.mpvrx.preferences
 
+import androidx.compose.runtime.Stable
 import app.gyrolet.mpvrx.BuildConfig
 import app.gyrolet.mpvrx.preferences.preference.Preference
 import app.gyrolet.mpvrx.preferences.preference.PreferenceStore
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 
 enum class AiProvider(
   val displayName: String,
@@ -25,10 +27,19 @@ enum class AiProvider(
   OPENCODE("OpenCode"),
   GROQ("Groq"),
   OPENAI("OpenAI"),
+  GEMINI("Google Gemini"),
   ANTHROPIC("Anthropic"),
   OPENROUTER("OpenRouter"),
   TOGETHER("Together"),
   CUSTOM_OPENAI("Custom OpenAI-compatible"),
+}
+
+/** Speech engine used for full-file subtitles; live captions and lyrics are always on device. */
+enum class FullSubtitleEngine(
+  val displayName: String,
+) {
+  TINY_ASR("TinyASR (on device)"),
+  GEMINI("Google Gemini (cloud)"),
 }
 
 /** Always off and ignores restored values, so a distribution can omit a feature outright. */
@@ -52,15 +63,30 @@ private class DisabledPreference(
   override fun stateIn(scope: CoroutineScope): StateFlow<Boolean> = MutableStateFlow(false)
 }
 
+@Stable
 class AiPreferences(
   preferenceStore: PreferenceStore,
 ) {
   // Play requires in-app reporting of AI output, which mpvRx does not provide.
-  val enabled: Preference<Boolean> =
+  val globalEnabled = preferenceStore.getBoolean("ai_global_enabled", true)
+  private val online: Preference<Boolean> =
     if (BuildConfig.IS_PLAY_STORE_BUILD) {
       DisabledPreference("ai_enabled")
     } else {
       preferenceStore.getBoolean("ai_enabled", false)
+    }
+
+  val enabled: Preference<Boolean> =
+    object : Preference<Boolean> by online {
+      override fun get() = globalEnabled.get() && online.get()
+
+      override fun changes() =
+        kotlinx.coroutines.flow.combine(globalEnabled.changes(), online.changes()) { master, text ->
+          master && text
+        }
+
+      override fun stateIn(scope: CoroutineScope) =
+        changes().stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, get())
     }
 
   val provider = preferenceStore.getEnum("ai_provider", AiProvider.OPENCODE)
@@ -73,6 +99,8 @@ class AiPreferences(
   val togetherApiKey = preferenceStore.getString("ai_together_api_key", "")
   val customOpenAiBaseUrl = preferenceStore.getString("ai_custom_openai_base_url", "")
   val customOpenAiApiKey = preferenceStore.getString("ai_custom_openai_api_key", "")
+  val geminiApiKey = preferenceStore.getString("ai_gemini_api_key", "")
+  val geminiAutoState = preferenceStore.getString("ai_gemini_auto_state", "")
 
   val selectedModel = preferenceStore.getString("ai_selected_model", "")
 
@@ -84,6 +112,7 @@ class AiPreferences(
   private val anthropicSelectedModel = preferenceStore.getString("ai_selected_model_anthropic", "")
   private val openRouterSelectedModel = preferenceStore.getString("ai_selected_model_openrouter", "")
   private val togetherSelectedModel = preferenceStore.getString("ai_selected_model_together", "")
+  private val geminiSelectedModel = preferenceStore.getString("ai_selected_model_gemini", "")
   private val customOpenAiSelectedModel = preferenceStore.getString("ai_selected_model_custom_openai", "")
 
   private val openCodeAvailableModels = preferenceStore.getString("ai_available_models_opencode", "[]")
@@ -92,21 +121,12 @@ class AiPreferences(
   private val anthropicAvailableModels = preferenceStore.getString("ai_available_models_anthropic", "[]")
   private val openRouterAvailableModels = preferenceStore.getString("ai_available_models_openrouter", "[]")
   private val togetherAvailableModels = preferenceStore.getString("ai_available_models_together", "[]")
+  private val geminiAvailableModels = preferenceStore.getString("ai_available_models_gemini", "[]")
   private val customOpenAiAvailableModels = preferenceStore.getString("ai_available_models_custom_openai", "[]")
 
-  val subtitleGenerationOutputFormat = preferenceStore.getString("ai_subtitle_generation_output_format", "srt")
-
-  // Speech-to-text (real-time subs + batch generation)
-  val sttProvider = preferenceStore.getEnum("ai_stt_provider", AiProvider.GROQ)
-  val sttModel = preferenceStore.getString("ai_stt_model", "")
-  val sttAvailableModels = preferenceStore.getString("ai_stt_available_models", "[]")
-  private val groqSttModel = preferenceStore.getString("ai_stt_model_groq", "")
-  private val openAiSttModel = preferenceStore.getString("ai_stt_model_openai", "")
-  private val openRouterSttModel = preferenceStore.getString("ai_stt_model_openrouter", "")
-  private val groqSttAvailableModels = preferenceStore.getString("ai_stt_available_models_groq", "[]")
-  private val openAiSttAvailableModels = preferenceStore.getString("ai_stt_available_models_openai", "[]")
-  private val openRouterSttAvailableModels = preferenceStore.getString("ai_stt_available_models_openrouter", "[]")
-  val sttLanguage = preferenceStore.getString("ai_stt_language", "")
+  val fullSubtitleEngine = preferenceStore.getEnum("ai_full_subtitle_engine", FullSubtitleEngine.TINY_ASR)
+  val geminiSttModel = preferenceStore.getString("ai_stt_model_gemini", "")
+  val backgroundSubtitleGeneration = preferenceStore.getBoolean("ai_background_subtitle_generation", true)
 
   // Auto-translate target languages (comma-separated codes: "en,es,fr")
   val autoTranslateLanguages = preferenceStore.getString("ai_auto_translate_languages", "")
@@ -121,8 +141,6 @@ class AiPreferences(
   val subtitleFormatWithAi = preferenceStore.getBoolean("ai_subtitle_format_enabled", true)
   val subtitleTranslationEnabled = preferenceStore.getBoolean("ai_subtitle_translation_enabled", false)
 
-  // Real-time subtitle generation (speech-to-text while playing)
-  val realtimeSubsEnabled = preferenceStore.getBoolean("ai_realtime_subs_enabled", true)
   val subtitleTranslationFirstTime = preferenceStore.getBoolean("ai_subtitle_translation_first_time", true)
 
   val lastVerified = preferenceStore.getLong("ai_last_verified", 0L)
@@ -139,15 +157,6 @@ class AiPreferences(
         providerModels.set(availableModels.get())
       }
     }
-    val currentSttProvider = sttProvider.get()
-    val providerSttModel = sttModelFor(currentSttProvider)
-    if (providerSttModel.get().isBlank() && sttModel.get().isNotBlank()) {
-      providerSttModel.set(sttModel.get())
-    }
-    val providerSttModels = sttAvailableModelsFor(currentSttProvider)
-    if (providerSttModels.get() == "[]" && sttAvailableModels.get() != "[]") {
-      providerSttModels.set(sttAvailableModels.get())
-    }
   }
 
   fun selectedModelFor(provider: AiProvider): Preference<String> =
@@ -155,6 +164,7 @@ class AiPreferences(
       AiProvider.OPENCODE -> openCodeSelectedModel
       AiProvider.GROQ -> groqSelectedModel
       AiProvider.OPENAI -> openAiSelectedModel
+      AiProvider.GEMINI -> geminiSelectedModel
       AiProvider.ANTHROPIC -> anthropicSelectedModel
       AiProvider.OPENROUTER -> openRouterSelectedModel
       AiProvider.TOGETHER -> togetherSelectedModel
@@ -166,25 +176,10 @@ class AiPreferences(
       AiProvider.OPENCODE -> openCodeAvailableModels
       AiProvider.GROQ -> groqAvailableModels
       AiProvider.OPENAI -> openAiAvailableModels
+      AiProvider.GEMINI -> geminiAvailableModels
       AiProvider.ANTHROPIC -> anthropicAvailableModels
       AiProvider.OPENROUTER -> openRouterAvailableModels
       AiProvider.TOGETHER -> togetherAvailableModels
       AiProvider.CUSTOM_OPENAI -> customOpenAiAvailableModels
-    }
-
-  fun sttModelFor(provider: AiProvider): Preference<String> =
-    when (provider) {
-      AiProvider.GROQ -> groqSttModel
-      AiProvider.OPENAI -> openAiSttModel
-      AiProvider.OPENROUTER -> openRouterSttModel
-      else -> sttModel
-    }
-
-  fun sttAvailableModelsFor(provider: AiProvider): Preference<String> =
-    when (provider) {
-      AiProvider.GROQ -> groqSttAvailableModels
-      AiProvider.OPENAI -> openAiSttAvailableModels
-      AiProvider.OPENROUTER -> openRouterSttAvailableModels
-      else -> sttAvailableModels
     }
 }

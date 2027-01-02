@@ -10,6 +10,7 @@
 package app.gyrolet.mpvrx.ui.preferences
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.domain.motion.MotionInterpolation
 import app.gyrolet.mpvrx.presentation.Screen
@@ -25,6 +26,7 @@ import kotlin.math.min
  * Represents a searchable preference item.
  * Used to index all preferences for the settings search feature.
  */
+@Immutable
 data class SearchablePreference(
   @StringRes val titleRes: Int? = null,
   val title: String? = null,
@@ -37,6 +39,7 @@ data class SearchablePreference(
   val anchorItemIndex: Int? = null,
 )
 
+@Immutable
 data class SettingsSearchResult(
   val preference: SearchablePreference,
   val titleMatchIndices: Set<Int>,
@@ -519,6 +522,15 @@ object SearchablePreferences {
           titleRes = R.string.pref_appearance_enable_bounce_animation_title,
           summaryRes = R.string.pref_appearance_enable_bounce_animation_summary,
           keywords = listOf("bounce", "bouncy", "animation", "seekbar", "squeeze"),
+          category = "Appearance",
+          screen = AppearancePreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_clipboard_links_title,
+          summaryRes = R.string.pref_clipboard_links_summary,
+          keywords = listOf("clipboard", "paste", "link", "url", "launch", "suggest", "stream"),
           category = "Appearance",
           screen = AppearancePreferencesScreen,
         ),
@@ -1137,6 +1149,24 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_subtitles_match_size_portrait_title,
+          summaryRes = R.string.pref_subtitles_match_size_portrait_summary,
+          keywords = listOf("portrait", "subtitles", "size", "scale", "window", "vertical", "oversized"),
+          category = "Subtitles",
+          screen = SubtitlesPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_subtitles_inside_video_title,
+          summaryRes = R.string.pref_subtitles_inside_video_summary,
+          keywords = listOf("subtitles", "margin", "margins", "inside", "video", "black bars", "srt"),
+          category = "Subtitles",
+          screen = SubtitlesPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_subtitles_autoload_title,
           summaryRes = R.string.pref_subtitles_autoload_summary,
           keywords = listOf("autoload", "automatic", "subtitles", "external", "load"),
@@ -1459,6 +1489,15 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_audio_fast_volume_buttons_title,
+          summaryRes = R.string.pref_audio_fast_volume_buttons_summary,
+          keywords = listOf("volume", "buttons", "rocker", "step", "fast", "presses", "hardware"),
+          category = "Audio",
+          screen = AudioPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_audio_output_title,
           keywords = listOf("output", "driver", "aaudio", "audiotrack", "opensl", "latency", "audio"),
           category = "Audio",
@@ -1668,7 +1707,7 @@ object SearchablePreferences {
       add(
         SearchablePreference(
           titleRes = R.string.pref_section_ai_title,
-          summary = "AI-powered rename, subtitle formatting, speech-to-text, subtitle translation",
+          summary = "Offline speech recognition, optional text translation and renaming",
           keywords =
             listOf(
               "ai",
@@ -1790,13 +1829,13 @@ object SearchablePreferences {
       add(
         SearchablePreference(
           titleRes = R.string.search_stt_title,
-          summary = "Configure STT provider, real-time model, audio language, and output format",
+          summary = "Offline captions, synced lyrics and language packs",
           keywords =
             listOf(
               "speech",
               "stt",
               "transcription",
-              "whisper",
+              "tinyasr",
               "audio",
               "language",
               "voice",
@@ -2402,8 +2441,6 @@ object SearchablePreferences {
         anchorItemIndex = 0,
         SearchEntrySpec(R.string.pref_ai_enabled_title, listOf("ai", "enable", "disable", "features")),
         SearchEntrySpec(R.string.pref_stt_title, listOf("speech", "text", "realtime", "subtitle", "transcription")),
-        SearchEntrySpec(R.string.pref_stt_output_format_title, listOf("speech", "text", "subtitle", "srt", "vtt")),
-        SearchEntrySpec(R.string.pref_stt_provider_title, listOf("speech", "text", "provider", "groq", "openai")),
         SearchEntrySpec(R.string.pref_audio_language_title, listOf("speech", "audio", "language", "detect")),
         SearchEntrySpec(
           R.string.pref_enable_translation_title,
@@ -2427,6 +2464,10 @@ object SearchablePreferences {
         SearchEntrySpec(
           R.string.pref_jellyfin_server_management,
           listOf("jellyfin", "server", "remote", "streaming", "account"),
+        ),
+        SearchEntrySpec(
+          R.string.jellyfin_home_layout_title,
+          listOf("jellyfin", "home", "rows", "order", "reorder", "hide", "next up", "favorites", "recently watched"),
         ),
       )
       addSearchEntries(
@@ -2486,56 +2527,6 @@ object SearchablePreferences {
           R.string.app_font_google_sans_flex,
           listOf("google sans", "font", "built in"),
           R.string.pref_appearance_app_font_title,
-        ),
-        SearchEntrySpec(
-          R.string.pref_appearance_custom_theme_title,
-          listOf("custom", "theme", "colors", "palette"),
-          R.string.pref_appearance_category_theme,
-        ),
-        SearchEntrySpec(
-          R.string.pref_appearance_custom_theme_name,
-          listOf("custom", "theme", "name"),
-          R.string.pref_appearance_category_theme,
-        ),
-        SearchEntrySpec(
-          R.string.pref_appearance_custom_theme_light_primary,
-          listOf("custom", "theme", "light", "primary"),
-          R.string.pref_appearance_category_theme,
-        ),
-        SearchEntrySpec(
-          R.string.pref_appearance_custom_theme_light_secondary,
-          listOf("custom", "theme", "light", "secondary"),
-          R.string.pref_appearance_category_theme,
-        ),
-        SearchEntrySpec(
-          R.string.pref_appearance_custom_theme_light_tertiary,
-          listOf("custom", "theme", "light", "tertiary"),
-          R.string.pref_appearance_category_theme,
-        ),
-        SearchEntrySpec(
-          R.string.pref_appearance_custom_theme_light_background,
-          listOf("custom", "theme", "light", "background"),
-          R.string.pref_appearance_category_theme,
-        ),
-        SearchEntrySpec(
-          R.string.pref_appearance_custom_theme_dark_primary,
-          listOf("custom", "theme", "dark", "primary"),
-          R.string.pref_appearance_category_theme,
-        ),
-        SearchEntrySpec(
-          R.string.pref_appearance_custom_theme_dark_secondary,
-          listOf("custom", "theme", "dark", "secondary"),
-          R.string.pref_appearance_category_theme,
-        ),
-        SearchEntrySpec(
-          R.string.pref_appearance_custom_theme_dark_tertiary,
-          listOf("custom", "theme", "dark", "tertiary"),
-          R.string.pref_appearance_category_theme,
-        ),
-        SearchEntrySpec(
-          R.string.pref_appearance_custom_theme_dark_background,
-          listOf("custom", "theme", "dark", "background"),
-          R.string.pref_appearance_category_theme,
         ),
         SearchEntrySpec(
           R.string.pref_appearance_custom_wallpaper_title,
@@ -3063,7 +3054,7 @@ object SearchablePreferences {
         keywords =
           listOf(
             "enable provider opencode groq openai anthropic openrouter together api key model verify",
-            "rename subtitle format translation speech text stt realtime whisper language output prompt custom auto translate",
+            "rename subtitle format translation speech text stt realtime tinyasr language output prompt custom auto translate",
           ),
         category = "AI",
         screen = AiIntegrationScreen,
@@ -3127,6 +3118,7 @@ object SearchablePreferences {
   // Play builds omit AI, P2P and lyrics translation, so their settings must not surface.
   private fun SearchablePreference.isAvailable(): Boolean =
     !app.gyrolet.mpvrx.BuildConfig.IS_PLAY_STORE_BUILD ||
+      (screen == AiIntegrationScreen && titleRes == R.string.search_stt_title) ||
       (screen != AiIntegrationScreen && titleRes?.let(playStoreHiddenTitles::contains) != true)
 
   internal fun forScreens(screens: Set<Screen>): List<SearchablePreference> =

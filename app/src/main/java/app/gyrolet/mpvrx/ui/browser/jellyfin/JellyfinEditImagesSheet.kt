@@ -37,8 +37,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -153,7 +155,7 @@ fun JellyfinEditImagesSheet(
   var includeAllLanguages by remember(itemId) { mutableStateOf(false) }
 
   var showTitleSearch by remember(itemId) { mutableStateOf(false) }
-  var titleSearchQuery by remember(itemId) { mutableStateOf(itemTitle) }
+  val titleSearchQuery = remember(itemId) { TextFieldState(itemTitle) }
   var titleSearchResults by remember(itemId) { mutableStateOf<List<JellyfinIdentifyResult>>(emptyList()) }
   var titleSearching by remember(itemId) { mutableStateOf(false) }
   var titleSearchError by remember(itemId) { mutableStateOf<String?>(null) }
@@ -177,8 +179,7 @@ fun JellyfinEditImagesSheet(
         .onSuccess { list ->
           serverImages = list
           serverLoading = false
-        }
-        .onFailure { err ->
+        }.onFailure { err ->
           serverError = err.message ?: "Failed to load current images"
           serverLoading = false
         }
@@ -196,8 +197,7 @@ fun JellyfinEditImagesSheet(
           .onSuccess { list ->
             remoteImages = list
             remoteLoading = false
-          }
-          .onFailure { err ->
+          }.onFailure { err ->
             remoteError = err.message ?: "Failed to load remote images"
             remoteLoading = false
           }
@@ -238,8 +238,11 @@ fun JellyfinEditImagesSheet(
   val filteredCandidates =
     remember(typeCandidates, selectedProvider, sortOrder) {
       val filtered =
-        if (selectedProvider == null) typeCandidates
-        else typeCandidates.filter { it.providerName == selectedProvider }
+        if (selectedProvider == null) {
+          typeCandidates
+        } else {
+          typeCandidates.filter { it.providerName == selectedProvider }
+        }
       when (sortOrder) {
         RemoteImageSort.RECOMMENDED -> filtered
         RemoteImageSort.LARGEST -> filtered.sortedByDescending { it.width.toLong() * it.height.toLong() }
@@ -251,9 +254,10 @@ fun JellyfinEditImagesSheet(
       serverImages.groupingBy { it.imageType }.eachCount()
     }
 
-  val aspectRatio = remember(activeType, currentImages, filteredCandidates) {
-    imageAspectRatio(activeType, currentImages + filteredCandidates)
-  }
+  val aspectRatio =
+    remember(activeType, currentImages, filteredCandidates) {
+      imageAspectRatio(activeType, currentImages + filteredCandidates)
+    }
 
   val imagePickerLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -280,8 +284,7 @@ fun JellyfinEditImagesSheet(
             AppToast.makeText(context, "Image uploaded", AppToast.LENGTH_SHORT).show()
             loadServerImages()
             onImagesChanged()
-          }
-          .onFailure { err ->
+          }.onFailure { err ->
             isBusy = false
             AppToast.makeText(context, err.message ?: "Upload failed", AppToast.LENGTH_LONG).show()
           }
@@ -301,8 +304,7 @@ fun JellyfinEditImagesSheet(
           AppToast.makeText(context, "${imageTypeDisplayLabel(image.imageType)} updated", AppToast.LENGTH_SHORT).show()
           loadServerImages()
           onImagesChanged()
-        }
-        .onFailure { err ->
+        }.onFailure { err ->
           isBusy = false
           AppToast.makeText(context, err.message ?: "Failed to apply image", AppToast.LENGTH_LONG).show()
         }
@@ -321,8 +323,7 @@ fun JellyfinEditImagesSheet(
           AppToast.makeText(context, "Image removed", AppToast.LENGTH_SHORT).show()
           loadServerImages()
           onImagesChanged()
-        }
-        .onFailure { err ->
+        }.onFailure { err ->
           isBusy = false
           pendingDeleteImage = null
           AppToast.makeText(context, err.message ?: "Failed to delete image", AppToast.LENGTH_LONG).show()
@@ -345,8 +346,7 @@ fun JellyfinEditImagesSheet(
           isBusy = false
           loadServerImages()
           onImagesChanged()
-        }
-        .onFailure { err ->
+        }.onFailure { err ->
           isBusy = false
           AppToast.makeText(context, err.message ?: "Failed to reorder image", AppToast.LENGTH_SHORT).show()
         }
@@ -354,7 +354,7 @@ fun JellyfinEditImagesSheet(
   }
 
   fun searchCoversByTitle() {
-    val q = titleSearchQuery.trim()
+    val q = titleSearchQuery.text.toString().trim()
     if (q.isBlank() || titleSearching) return
     val searchableType =
       if (itemType in setOf("Movie", "Series", "BoxSet", "MusicAlbum", "Person")) itemType else "Movie"
@@ -369,12 +369,10 @@ fun JellyfinEditImagesSheet(
           name = q,
           year = null,
           providerIds = emptyMap(),
-        )
-        .onSuccess { list ->
+        ).onSuccess { list ->
           titleSearchResults = list.filter { !it.imageUrl.isNullOrBlank() }
           titleSearching = false
-        }
-        .onFailure { err ->
+        }.onFailure { err ->
           titleSearchError = err.message ?: "Search failed"
           titleSearching = false
         }
@@ -394,8 +392,7 @@ fun JellyfinEditImagesSheet(
           AppToast.makeText(context, "Cover image updated from ${result.name}", AppToast.LENGTH_SHORT).show()
           loadServerImages()
           onImagesChanged()
-        }
-        .onFailure { err ->
+        }.onFailure { err ->
           isBusy = false
           AppToast.makeText(context, err.message ?: "Failed to apply cover", AppToast.LENGTH_LONG).show()
         }
@@ -489,17 +486,16 @@ fun JellyfinEditImagesSheet(
           verticalAlignment = Alignment.Top,
         ) {
           OutlinedTextField(
-            value = titleSearchQuery,
-            onValueChange = { titleSearchQuery = it },
+            state = titleSearchQuery,
             label = { Text("Search cover by title") },
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { searchCoversByTitle() }),
+            onKeyboardAction = KeyboardActionHandler { searchCoversByTitle() },
             modifier = Modifier.weight(1f),
           )
           FilledTonalIconButton(
             onClick = ::searchCoversByTitle,
-            enabled = titleSearchQuery.isNotBlank() && !titleSearching,
+            enabled = titleSearchQuery.text.isNotBlank() && !titleSearching,
             shape = RoundedCornerShape(12.dp),
             modifier =
               Modifier
@@ -648,7 +644,9 @@ fun JellyfinEditImagesSheet(
           currentImages.isEmpty() -> {
             item(span = { GridItemSpan(maxLineSpan) }) {
               Text(
-                text = "No ${imageTypeDisplayLabel(activeType).lowercase()} set yet. Choose one below or upload a file.",
+                text = "No ${imageTypeDisplayLabel(
+                  activeType,
+                ).lowercase()} set yet. Choose one below or upload a file.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -698,8 +696,11 @@ fun JellyfinEditImagesSheet(
                 selected = sortOrder == RemoteImageSort.LARGEST,
                 onClick = {
                   sortOrder =
-                    if (sortOrder == RemoteImageSort.RECOMMENDED) RemoteImageSort.LARGEST
-                    else RemoteImageSort.RECOMMENDED
+                    if (sortOrder == RemoteImageSort.RECOMMENDED) {
+                      RemoteImageSort.LARGEST
+                    } else {
+                      RemoteImageSort.RECOMMENDED
+                    }
                 },
                 label = { Text("Sort: ${sortOrder.label}") },
               )

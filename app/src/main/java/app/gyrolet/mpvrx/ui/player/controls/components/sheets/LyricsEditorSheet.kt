@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,24 +70,18 @@ import app.gyrolet.mpvrx.domain.lyrics.LyricsDraft
 import app.gyrolet.mpvrx.domain.lyrics.LyricsDraftError
 import app.gyrolet.mpvrx.domain.lyrics.LyricsSourceType
 import app.gyrolet.mpvrx.presentation.components.AppAlertDialog
-import app.gyrolet.mpvrx.presentation.components.rememberTextFieldStateForValue
 import app.gyrolet.mpvrx.presentation.components.AppDialogTextButton
 import app.gyrolet.mpvrx.presentation.components.AppDropdownMenu
 import app.gyrolet.mpvrx.presentation.components.AppDropdownMenuItem
 import app.gyrolet.mpvrx.presentation.components.ConfirmDialog
 import app.gyrolet.mpvrx.presentation.components.PlayerSheet
+import app.gyrolet.mpvrx.presentation.components.rememberTextFieldStateForValue
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.liquidglass.LocalKyantPlayerBackdrop
-import app.gyrolet.mpvrx.ui.liquidglass.connectedGlassRim
-import app.gyrolet.mpvrx.ui.liquidglass.drawShapeTint
+import app.gyrolet.mpvrx.ui.liquidglass.controlLiquidGlassSurface
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassActive
-import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassEffects
-import app.gyrolet.mpvrx.ui.liquidglass.rememberLiquidGlassSettings
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.InnerShadow
-import com.kyant.backdrop.shadow.Shadow
+import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassTint
 import app.gyrolet.mpvrx.ui.player.PlaybackPhase
 import app.gyrolet.mpvrx.ui.player.PlaybackSession
 import app.gyrolet.mpvrx.ui.player.PlayerViewModel
@@ -102,8 +97,8 @@ import app.gyrolet.mpvrx.ui.theme.fontFamilyForText
 import app.gyrolet.mpvrx.ui.theme.rememberConnectedShape
 import app.gyrolet.mpvrx.utils.media.LyricsExporter
 import app.gyrolet.mpvrx.utils.media.LyricsUtils
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
 import app.gyrolet.mpvrx.ui.components.AppToast as Toast
 
@@ -132,8 +127,7 @@ fun LyricsEditAction(
     val pressed by interactionSource.collectIsPressedAsState()
     val backdrop = LocalKyantPlayerBackdrop.current
     val glassEnabled = liquidGlassActive()
-    val glassSettings = rememberLiquidGlassSettings()
-    val reducedMotion = AppMotion.playerReducedMotion()
+    val hasSavedEdits = state.hasSavedEdits
     val shape =
       rememberConnectedShape(
         connectedIndex,
@@ -141,46 +135,23 @@ fun LyricsEditAction(
         ConnectedLayout.Vertical,
         tokens = AppConnectedControlShapeTokens,
         pressed = pressed,
+        selected = hasSavedEdits,
       )
+    val latestShape by rememberUpdatedState(shape)
+    val shapeProvider = remember { { latestShape } }
     val glowStrength = if (enabled) 1f else 0.45f
     if (glassEnabled && backdrop != null) {
-      val tintColor =
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (pressed) 0.42f else 0.34f)
+      val tintColor = liquidGlassTint(selected = hasSavedEdits, pressed = pressed, enabled = enabled)
       Box(
         modifier =
           modifier
             .appPressFeedback(interactionSource, enabled, pressedScale = 0.95f)
-            .drawBackdrop(
-              backdrop = backdrop,
-              shape = { shape },
-              effects = {
-                liquidGlassEffects(
-                  glassSettings,
-                  blurRadius = 8.dp.toPx(),
-                  refractionHeight = 8.dp.toPx(),
-                  refractionAmount = 14.dp.toPx(),
-                  vibrant = true,
-                  refractionEnabled = !reducedMotion,
-                )
-              },
-              highlight = {
-                glassSettings.highlight(
-                  Highlight.Ambient.copy(alpha = (if (reducedMotion) 0.28f else 0.52f) * glowStrength),
-                )
-              },
-              shadow = {
-                Shadow(radius = 3.dp, color = Color.Black.copy(alpha = 0.16f * glowStrength))
-              },
-              innerShadow = {
-                InnerShadow(radius = 2.dp, color = Color.White.copy(alpha = 0.14f * glowStrength))
-              },
-              onDrawSurface = {
-                drawShapeTint(shape, glassSettings.surfaceColor(tintColor))
-              },
-            ).connectedGlassRim(
+            .controlLiquidGlassSurface(
               shape = shape,
-              joinedAtTop = false,
-              strength = glowStrength * glassSettings.highlightStrength.coerceAtMost(1f),
+              tintColor = tintColor,
+              shadowElevation = 3.dp,
+              glowStrength = glowStrength,
+              shapeProvider = shapeProvider,
             ).clip(shape)
             .clickable(
               interactionSource = interactionSource,
@@ -194,10 +165,10 @@ fun LyricsEditAction(
           Icons.RoundedFilled.Edit,
           contentDescription = stringResource(R.string.lyrics_editor_title),
           tint =
-            if (enabled) {
-              MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-              MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+            when {
+              !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+              hasSavedEdits -> MaterialTheme.colorScheme.onSurface
+              else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
           modifier = Modifier.size(22.dp),
         )
@@ -210,16 +181,17 @@ fun LyricsEditAction(
         interactionSource = interactionSource,
         color =
           animatedConnectedContainerColor(
-            selected = false,
+            selected = hasSavedEdits,
             pressed = pressed,
             enabled = enabled,
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
           ),
         contentColor =
-          if (enabled) {
-            MaterialTheme.colorScheme.onSecondaryContainer
-          } else {
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+          when {
+            !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+            hasSavedEdits -> MaterialTheme.colorScheme.onPrimaryContainer
+            else -> MaterialTheme.colorScheme.onSecondaryContainer
           },
         modifier = modifier.appPressFeedback(interactionSource, enabled, pressedScale = 0.95f),
       ) {
@@ -246,7 +218,7 @@ fun LyricsEditorSheet(
     PlayerSheet(
       onDismiss,
       title = stringResource(R.string.lyrics_editor_title),
-      useFrostedGlass = false,
+      useFrostedGlass = liquidGlassActive(),
     ) {
       Text(stringResource(R.string.lyrics_editor_unavailable), modifier = Modifier.padding(20.dp))
     }
@@ -356,10 +328,11 @@ fun LyricsEditorSheet(
   }
   LaunchedEffect(selected, draft.lines.size) {
     val layout = listState.layoutInfo
-    val alreadyVisible = layout.visibleItemsInfo.any {
-      it.index == selected && it.offset >= layout.viewportStartOffset &&
-        it.offset + it.size <= layout.viewportEndOffset
-    }
+    val alreadyVisible =
+      layout.visibleItemsInfo.any {
+        it.index == selected && it.offset >= layout.viewportStartOffset &&
+          it.offset + it.size <= layout.viewportEndOffset
+      }
     if (selected in draft.lines.indices && !alreadyVisible) {
       if (reducedMotion) listState.scrollToItem(selected) else listState.animateScrollToItem(selected)
     }
@@ -370,7 +343,7 @@ fun LyricsEditorSheet(
     customMaxWidth = if (compactHeight) 720.dp else null,
     dragToDismiss = false,
     confirmDismiss = confirmClose,
-    useFrostedGlass = false,
+    useFrostedGlass = liquidGlassActive(),
   ) {
     Column(
       modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -545,6 +518,7 @@ fun LyricsEditorSheet(
                 pressed = linePressed,
                 enabled = !editState.isSaving,
               ),
+            border = playerSheetBorder(selected == index),
             modifier =
               Modifier.appPressFeedback(
                 lineInteraction,
@@ -621,23 +595,24 @@ fun LyricsEditorSheet(
                     .padding(horizontal = 8.dp, vertical = 12.dp)
                     .onFocusChanged { if (it.isFocused) selected = index }
                     .semantics { contentDescription = lineLabel },
-                decorator = TextFieldDecorator { field ->
-                  Box {
-                    if (line.text.isEmpty()) {
-                      Text(
-                        lineLabel,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color =
-                          if (selected == index) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                          } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                          },
-                      )
+                decorator =
+                  TextFieldDecorator { field ->
+                    Box {
+                      if (line.text.isEmpty()) {
+                        Text(
+                          lineLabel,
+                          style = MaterialTheme.typography.bodyLarge,
+                          color =
+                            if (selected == index) {
+                              MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                              MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                      }
+                      field()
                     }
-                    field()
-                  }
-                },
+                  },
               )
               Box {
                 IconButton(

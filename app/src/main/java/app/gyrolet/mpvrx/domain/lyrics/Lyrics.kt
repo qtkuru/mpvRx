@@ -4,6 +4,7 @@
 
 package app.gyrolet.mpvrx.domain.lyrics
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 enum class LyricsSourceType {
@@ -19,6 +20,7 @@ data class Lyrics(
   val areFromRemote: Boolean = false,
   val sourceType: LyricsSourceType = LyricsSourceType.ONLINE,
   val songwriters: List<String>? = null,
+  @kotlinx.serialization.Transient val generatedOffline: Boolean = false,
 ) {
   fun isValid(): Boolean = synced.orEmpty().any { it.line.isNotBlank() } || plain.orEmpty().any { it.isNotBlank() }
 
@@ -69,6 +71,7 @@ private fun SyncedLine.hasMovingWords(): Boolean {
 }
 
 @Serializable
+@Immutable
 data class SyncedLine(
   val time: Int,
   val line: String,

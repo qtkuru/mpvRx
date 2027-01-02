@@ -9,6 +9,7 @@
 
 package app.gyrolet.mpvrx.preferences
 
+import androidx.compose.runtime.Stable
 import app.gyrolet.mpvrx.domain.anime4k.Anime4KManager
 import app.gyrolet.mpvrx.domain.motion.MotionEnginePreference
 import app.gyrolet.mpvrx.domain.motion.MotionInterpolation
@@ -20,6 +21,7 @@ import app.gyrolet.mpvrx.ui.player.Debanding
 import app.gyrolet.mpvrx.ui.player.HdrScreenMode
 import app.gyrolet.mpvrx.ui.player.LinearToneMap
 
+@Stable
 class DecoderPreferences(
   preferenceStore: PreferenceStore,
 ) {
@@ -72,9 +74,8 @@ class DecoderPreferences(
   internal val dolbyVisionPolicy =
     preferenceStore.getEnum("dolby_vision_policy", initialDolbyVisionPolicy)
 
-  internal fun dolbyVisionOptions(
-    policy: DolbyVisionOutputPolicy = dolbyVisionPolicy.get(),
-  ): DolbyVisionOptions = policy.options
+  internal fun dolbyVisionOptions(policy: DolbyVisionOutputPolicy = dolbyVisionPolicy.get()): DolbyVisionOptions =
+    policy.options
 
   /** Boost SDR content into the HDR range when using the Linear HDR pipeline. */
   val boostSdrToHdr = preferenceStore.getBoolean("boost_sdr_to_hdr", true)

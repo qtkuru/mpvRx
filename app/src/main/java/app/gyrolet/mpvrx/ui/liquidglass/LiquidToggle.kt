@@ -1,3 +1,12 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 package app.gyrolet.mpvrx.ui.liquidglass
 
 import android.os.Build
@@ -60,7 +69,8 @@ fun LiquidToggle(
   isInteractive: Boolean = true,
 ) {
   val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
-  val unselectedFilm = MaterialTheme.colorScheme.surfaceContainerHigh
+  // The off thumb must remain distinct from the translucent track in both palettes.
+  val unselectedFilm = MaterialTheme.colorScheme.onSurfaceVariant
   val selectedFilm = lerp(MaterialTheme.colorScheme.primaryContainer, accentColor, 0.35f)
   val currentSelected = rememberUpdatedState(selected)
   val currentOnSelect = rememberUpdatedState(onSelect)

@@ -184,7 +184,7 @@ private fun loadWallpaperThumbnail(
   context: Context,
   wallpaperUri: String,
 ): Bitmap? {
-  val full = loadWallpaperBitmap(context, wallpaperUri) ?: return null
+  val full = loadWallpaperBitmap(context, wallpaperUri, maxDimension = 960) ?: return null
   val targetWidth = 240
   if (full.width <= targetWidth) return full
   val targetHeight = (full.height * (targetWidth / full.width.toFloat())).toInt().coerceAtLeast(1)
@@ -199,14 +199,18 @@ private val presetRenderer = Dispatchers.Default.limitedParallelism(1)
 @Composable
 internal fun WallpaperPresetThumbnail(preset: WallpaperPreset) {
   androidx.compose.runtime.key(preset) {
-    val thumbnail = produceState<ImageBitmap?>(presetThumbnails.get(preset)) {
-      if (value == null) {
-        value = withContext(presetRenderer) {
-          presetThumbnails.get(preset) ?: createWallpaperPresetBitmap(preset, 216, 336)
-            .apply { prepareToDraw() }.asImageBitmap().also { presetThumbnails.put(preset, it) }
+    val thumbnail =
+      produceState<ImageBitmap?>(presetThumbnails.get(preset)) {
+        if (value == null) {
+          value =
+            withContext(presetRenderer) {
+              presetThumbnails.get(preset) ?: createWallpaperPresetBitmap(preset, 216, 336)
+                .apply { prepareToDraw() }
+                .asImageBitmap()
+                .also { presetThumbnails.put(preset, it) }
+            }
         }
       }
-    }
     thumbnail.value?.let {
       Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }

@@ -9,6 +9,7 @@
 
 package app.gyrolet.mpvrx.preferences
 
+import androidx.compose.runtime.Stable
 import app.gyrolet.mpvrx.preferences.preference.Preference
 import app.gyrolet.mpvrx.preferences.preference.PreferenceStore
 import app.gyrolet.mpvrx.preferences.preference.getEnum
@@ -51,6 +52,8 @@ class BrowserPreferences(
 ) {
   companion object {
     internal const val ONBOARDING_COMPLETED_KEY = "onboarding_completed"
+    internal const val SUGGEST_CLIPBOARD_LINKS_KEY = "suggest_clipboard_links"
+    internal const val JELLYFIN_LAST_SERVER_ID_KEY = "jellyfin_last_server_id"
     internal const val DEFAULT_VIDEO_SWIPE_ZONE_PERCENT = 25
     internal val VIDEO_SWIPE_ZONE_RANGE = 1..50
   }
@@ -146,6 +149,9 @@ class BrowserPreferences(
   val networkSortType = preferenceStore.getEnum("network_sort_type", NetworkSortType.Title)
   val networkSortOrder = preferenceStore.getEnum("network_sort_order", SortOrder.Ascending)
   val networkLayoutMode = preferenceStore.getEnum("network_layout_mode", MediaLayoutMode.LIST)
+
+  // A local Room row ID, not a portable setting or credential.
+  val jellyfinLastServerId = preferenceStore.getLong(JELLYFIN_LAST_SERVER_ID_KEY, 0L)
   val jellyfinLayoutMode = preferenceStore.getEnum("jellyfin_layout_mode", MediaLayoutMode.GRID)
   val jellyfinMusicViewMode = preferenceStore.getEnum("jellyfin_music_view_mode", MusicViewMode.GRID)
   val jellyfinMusicSortField = preferenceStore.getEnum("jellyfin_music_sort_field", MusicSortField.TITLE)
@@ -236,8 +242,12 @@ class BrowserPreferences(
 
   // When deleting a folder, delete all files instead of only media files
   val deleteFolderAllContents = preferenceStore.getBoolean("delete_folder_all_contents", false)
+
+  // Clipboard access is opt-in. Unaccepted links are never saved as preferences.
+  val suggestClipboardLinks = preferenceStore.getBoolean(SUGGEST_CLIPBOARD_LINKS_KEY, false)
 }
 
+@Stable
 class BrowserPageViewPreferences internal constructor(
   private val preferenceStore: PreferenceStore,
   private val prefix: String,

@@ -50,6 +50,7 @@ import app.gyrolet.mpvrx.ui.player.PlaybackSession
 import app.gyrolet.mpvrx.ui.player.PlayerActivity
 import app.gyrolet.mpvrx.ui.theme.AppTheme
 import app.gyrolet.mpvrx.ui.theme.DarkMode
+import app.gyrolet.mpvrx.utils.device.HyperOsDotHandle
 import app.gyrolet.mpvrx.utils.logging.Log
 import app.gyrolet.mpvrx.utils.memory.BitmapMemoryCaches
 import `is`.xyz.mpv.FastThumbnails
@@ -111,6 +112,7 @@ class App :
     val paused: Boolean,
     val stalled: Boolean,
     val resetVersion: Long,
+    val trackingEnabled: Boolean,
   )
 
   companion object {
@@ -237,6 +239,11 @@ class App :
 
     applicationScope.launch {
       runCatching {
+        HyperOsDotHandle.syncComponentState(this@App)
+      }.onFailure { error ->
+        Log.e(TAG, "Failed to initialize HyperOS dot handle setting on launch", error)
+      }
+      runCatching {
         val preferences: PlayerPreferences = getKoin().get()
         val enableMediaInfo = preferences.enableMediaInfoIntent.get()
         val componentName = ComponentName(this@App, "app.gyrolet.mpvrx.ui.mediainfo.MediaInfoActivityAlias")
@@ -331,13 +338,15 @@ class App :
   private fun startWatchStatsTracking() {
     applicationScope.launch {
       val repository = getKoin().get<app.gyrolet.mpvrx.repository.WatchStatsRepository>()
+      val enableRecentlyPlayed = getKoin().get<AdvancedPreferences>().enableRecentlyPlayed
       var lastSessionKey: Triple<Long, Long, String>? = null
       combine(
         PlaybackSession.state,
         PlaybackSession.propBoolean["core-idle"],
         PlaybackSession.propBoolean["paused-for-cache"],
         repository.resetVersion,
-      ) { state, coreIdle, pausedForCache, resetVersion ->
+        enableRecentlyPlayed.changes(),
+      ) { state, coreIdle, pausedForCache, resetVersion, trackingEnabled ->
         WatchTrackingState(
           item = state.currentItem,
           generation = state.generation,
@@ -345,15 +354,17 @@ class App :
           paused = state.paused,
           stalled = coreIdle == true || pausedForCache == true,
           resetVersion = resetVersion,
+          trackingEnabled = trackingEnabled,
         )
       }.distinctUntilChanged()
-        .collectLatest { (item, generation, phase, paused, stalled, resetVersion) ->
-          if (item == null || paused || stalled || phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) {
+        .collectLatest { (item, generation, phase, paused, stalled, resetVersion, trackingEnabled) ->
+          if (!trackingEnabled || !enableRecentlyPlayed.get() || item == null || paused || stalled ||
+            phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)
+          ) {
             return@collectLatest
           }
           val sessionKey = Triple(resetVersion, generation, item.stableId)
-          if (lastSessionKey != sessionKey) {
-            repository.recordSession(item)
+          if (lastSessionKey != sessionKey && repository.recordSession(item)) {
             lastSessionKey = sessionKey
           }
           var recordedAt = SystemClock.elapsedRealtime()
@@ -367,7 +378,9 @@ class App :
             }
           } finally {
             val remainder = (SystemClock.elapsedRealtime() - recordedAt) / 1_000L
-            if (remainder > 0) {
+            // Disabling history cancels the tracking loop. Do not flush a pending interval
+            // into statistics after the user has opted out. Re-enabling starts a fresh timer.
+            if (remainder > 0 && enableRecentlyPlayed.get()) {
               withContext(NonCancellable) { repository.recordPlayback(item, remainder) }
             }
           }
@@ -383,6 +396,7 @@ class App :
       mediaStoreLiveMonitor.start()
       getKoin().get<app.gyrolet.mpvrx.domain.syncplay.SyncplayManager>().onAppForegrounded()
       TvRemoteServer.onAppForeground(this)
+      getKoin().get<app.gyrolet.mpvrx.sync.DeviceSyncManager>().onAppForeground()
       scheduleFastThumbnailWarmupOnce()
       scheduleMetadataMaintenanceOnce()
       scheduleImageCacheCleanupOnce()
@@ -397,6 +411,7 @@ class App :
       isInForeground = false
       mediaStoreLiveMonitor.stop()
       TvRemoteServer.onAppBackground(this)
+      getKoin().get<app.gyrolet.mpvrx.sync.DeviceSyncManager>().onAppBackground()
       pauseVideoWhenBackgroundPlaybackDisabled(activity)
       getKoin().get<app.gyrolet.mpvrx.domain.syncplay.SyncplayManager>().onAppBackgrounded()
       scheduleSettingsAutoBackup()

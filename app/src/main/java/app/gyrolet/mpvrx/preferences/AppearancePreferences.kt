@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,7 @@ import app.gyrolet.mpvrx.ui.player.controls.components.tvInitialFocus
 import app.gyrolet.mpvrx.ui.theme.AppTheme
 import app.gyrolet.mpvrx.ui.theme.CustomThemeDefinition
 import app.gyrolet.mpvrx.ui.theme.DarkMode
+import app.gyrolet.mpvrx.ui.theme.WALLPAPER_DERIVED_THEME_NAME
 import app.gyrolet.mpvrx.ui.theme.WallpaperScaleMode
 import app.gyrolet.mpvrx.ui.theme.spacing
 import app.gyrolet.mpvrx.utils.device.DeviceFormFactor
@@ -55,6 +57,7 @@ import kotlinx.collections.immutable.ImmutableList
 
 enum class LiquidGlassHighlightStyle { Component, Default, Ambient, Plain }
 
+@Stable
 class AppearancePreferences(
   preferenceStore: PreferenceStore,
   context: Context,
@@ -149,6 +152,14 @@ class AppearancePreferences(
       },
     )
   val profileHiddenSections = preferenceStore.getStringSet("profile_hidden_sections")
+  val jellyfinHomeRowOrder =
+    preferenceStore.profileLayoutOrder(
+      "jellyfin_home_row_order",
+      JellyfinHomeRow.entries.map {
+        it.name
+      },
+    )
+  val jellyfinHomeHiddenRows = preferenceStore.getStringSet("jellyfin_home_hidden_rows")
   val showNetworkTab = preferenceStore.getBoolean("show_network_tab", false)
   val showJellyfinTab = preferenceStore.getBoolean("show_jellyfin_tab", false)
 
@@ -250,10 +261,16 @@ class AppearancePreferences(
       liquidGlassEnabled.set(false)
     }
 
-    if (selectedCustomThemeName.get().isBlank()) {
-      CustomThemeDefinition.parse(customTheme.get())?.let { legacyTheme ->
-        selectedCustomThemeName.set(legacyTheme.name)
-      }
+    // Retired manually created palettes remain archived in custom_theme. Never apply them.
+    // Still migrate an old standalone wallpaper palette, if one was stored before collections.
+    val selectedPalette = selectedCustomThemeName.get()
+    if (selectedPalette.isNotBlank() && selectedPalette != WALLPAPER_DERIVED_THEME_NAME) {
+      selectedCustomThemeName.set("")
+    } else if (
+      selectedPalette.isBlank() &&
+      CustomThemeDefinition.parse(customTheme.get())?.name == WALLPAPER_DERIVED_THEME_NAME
+    ) {
+      selectedCustomThemeName.set(WALLPAPER_DERIVED_THEME_NAME)
     }
 
     // Only stored layouts predate the Cast and Clip buttons; the minimal defaults omit them on purpose.

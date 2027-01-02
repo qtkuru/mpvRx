@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -40,6 +39,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +55,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -75,7 +76,9 @@ import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusGroup
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import app.gyrolet.mpvrx.ui.remote.RemoteControlScreen
 import app.gyrolet.mpvrx.ui.securefolder.SecureFolderSettingsScreen
+import app.gyrolet.mpvrx.ui.sync.DeviceSyncScreen
 import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
+import app.gyrolet.mpvrx.ui.theme.AppShapeScale
 import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
 import app.gyrolet.mpvrx.ui.theme.LocalEmphasizedTypography
 import app.gyrolet.mpvrx.ui.theme.rememberConnectedShape
@@ -93,6 +96,7 @@ import app.gyrolet.mpvrx.ui.utils.popSafely
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 
+@Immutable
 private data class SettingsDestination(
   val title: String,
   val summary: String,
@@ -101,6 +105,7 @@ private data class SettingsDestination(
   val experimental: Boolean = false,
 )
 
+@Immutable
 private data class SettingsSection(
   val title: String,
   val tint: Color,
@@ -431,6 +436,12 @@ object PreferencesScreen : ScrollableSettingsScreen {
               icon = Icons.RoundedFilled.Tv,
               screen = RemoteControlScreen,
             ),
+            SettingsDestination(
+              title = stringResource(R.string.sync_settings_title),
+              summary = stringResource(R.string.sync_settings_summary),
+              icon = Icons.RoundedFilled.Sync,
+              screen = DeviceSyncScreen,
+            ),
           ),
       ),
       SettingsSection(
@@ -441,12 +452,15 @@ object PreferencesScreen : ScrollableSettingsScreen {
           listOf(
             SettingsDestination(
               title = stringResource(R.string.pref_section_ai_title),
-              summary = stringResource(R.string.pref_section_ai_summary),
+              summary =
+                stringResource(
+                  if (app.gyrolet.mpvrx.BuildConfig.IS_PLAY_STORE_BUILD) R.string.tiny_offline_subtitles_lyrics else R.string.pref_section_ai_summary,
+                ),
               icon = Icons.RoundedFilled.AutoAwesome,
               screen = AiIntegrationScreen,
             ),
           ),
-      ).takeUnless { app.gyrolet.mpvrx.BuildConfig.IS_PLAY_STORE_BUILD },
+      ),
       SettingsSection(
         title = stringResource(R.string.pref_section_advanced),
         tint = colorScheme.onPrimaryContainer,
@@ -509,7 +523,7 @@ private fun SettingsSearchEntry(
         .clip(MaterialTheme.shapes.extraExtraLarge)
         .clickable(onClick = onClick),
     shape = MaterialTheme.shapes.extraExtraLarge,
-    color = MaterialTheme.colorScheme.secondaryContainer,
+    color = MaterialTheme.colorScheme.primaryContainer,
     tonalElevation = 1.dp,
     shadowElevation = 1.dp,
   ) {
@@ -524,7 +538,7 @@ private fun SettingsSearchEntry(
         imageVector = Icons.RoundedFilled.Search,
         contentDescription = null,
         modifier = Modifier.size(28.dp),
-        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+        tint = MaterialTheme.colorScheme.onPrimaryContainer,
       )
       Spacer(modifier = Modifier.width(14.dp))
       Column(modifier = Modifier.weight(1f)) {
@@ -532,14 +546,14 @@ private fun SettingsSearchEntry(
           text = stringResource(R.string.settings_search_hint),
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onSecondaryContainer,
+          color = MaterialTheme.colorScheme.onPrimaryContainer,
         )
       }
       Icon(
         imageVector = Icons.RoundedFilled.ChevronRight,
         contentDescription = null,
         modifier = Modifier.size(24.dp),
-        tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.72f),
+        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
       )
     }
   }
@@ -573,15 +587,15 @@ private fun SettingsSectionBlock(
       Surface(
         modifier = Modifier.width(5.dp).height(20.dp),
         color = MaterialTheme.colorScheme.primary,
-        shape = RoundedCornerShape(50.dp),
+        shape = AppShapeScale.full,
         content = {},
       )
       Spacer(modifier = Modifier.width(10.dp))
       Text(
         text = section.title,
         modifier = Modifier.semantics { heading() },
-        style = emphasizedTypography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
+        style = emphasizedTypography.titleLarge,
+        color = MaterialTheme.colorScheme.primary,
       )
     }
 
@@ -695,7 +709,7 @@ private fun SettingsDestinationRow(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Surface(
-        shape = iconShape,
+        shape = if (isSelected) AppShapeScale.full else iconShape,
         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else iconContainerColor,
       ) {
         Box(
@@ -729,13 +743,13 @@ private fun SettingsDestinationRow(
               } else {
                 MaterialTheme.colorScheme.onSurface
               },
-            maxLines = 2,
+            maxLines = if (LocalDensity.current.fontScale > 1f) 4 else 2,
             overflow = TextOverflow.Ellipsis,
           )
           if (item.experimental) {
             Surface(
               color = MaterialTheme.colorScheme.tertiaryContainer,
-              shape = RoundedCornerShape(50.dp),
+              shape = AppShapeScale.full,
             ) {
               Text(
                 text = stringResource(R.string.pref_experimental_badge),
@@ -755,7 +769,7 @@ private fun SettingsDestinationRow(
             } else {
               MaterialTheme.colorScheme.onSurfaceVariant
             },
-          maxLines = 2,
+          maxLines = if (LocalDensity.current.fontScale > 1f) 4 else 2,
           overflow = TextOverflow.Ellipsis,
         )
       }

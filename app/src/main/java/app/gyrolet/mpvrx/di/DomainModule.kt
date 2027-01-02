@@ -22,13 +22,13 @@ import app.gyrolet.mpvrx.repository.IntroDbRepository
 import app.gyrolet.mpvrx.repository.ai.AiClient
 import app.gyrolet.mpvrx.repository.ai.AiService
 import app.gyrolet.mpvrx.repository.ai.AnthropicClient
+import app.gyrolet.mpvrx.repository.ai.GeminiClient
 import app.gyrolet.mpvrx.repository.ai.GroqClient
-import app.gyrolet.mpvrx.repository.ai.GroqSpeechClient
 import app.gyrolet.mpvrx.repository.ai.OpenAiClient
 import app.gyrolet.mpvrx.repository.ai.OpenCodeClient
 import app.gyrolet.mpvrx.repository.ai.OpenRouterClient
-import app.gyrolet.mpvrx.repository.ai.OpenRouterSpeechClient
 import app.gyrolet.mpvrx.repository.ai.RealtimeSubtitleService
+import app.gyrolet.mpvrx.repository.ai.SubtitleGenerationManager
 import app.gyrolet.mpvrx.repository.ai.SubtitleGenerationService
 import app.gyrolet.mpvrx.repository.ai.TogetherClient
 import app.gyrolet.mpvrx.repository.subtitle.OnlineSubtitleFileStore
@@ -70,8 +70,7 @@ val domainModule =
     single { AnthropicClient(get(), get()) }
     single { OpenRouterClient(get(), get()) }
     single { TogetherClient(get(), get()) }
-    single { GroqSpeechClient(get(), get()) }
-    single { OpenRouterSpeechClient(get(), get()) }
+    single { GeminiClient(get(), get(), get()) }
     single<AiClient>(named("opencode")) { OpenCodeClient(get(), get()) }
     single<AiClient>(named("groq")) { GroqClient(get(), get()) }
     single<AiClient>(named("openai")) { OpenAiClient(get(), get()) }
@@ -88,8 +87,9 @@ val domainModule =
         compatible = true,
       )
     }
-    single { SubtitleGenerationService(androidContext(), get(), get(), get(), get(), get()) }
-    single { RealtimeSubtitleService(androidContext(), get(), get(), get(), get(), get(), get()) }
+    single { RealtimeSubtitleService(androidContext(), get()) }
+    single { SubtitleGenerationService(androidContext(), get(), get()) }
+    single { SubtitleGenerationManager(androidContext(), get(), get(), get()) }
     single {
       AiService(
         androidContext(),
@@ -101,6 +101,7 @@ val domainModule =
         get<AiClient>(named("openrouter")),
         get<AiClient>(named("together")),
         get<AiClient>(named("custom_openai")),
+        get<GeminiClient>(),
         get<Json>(),
       )
     }

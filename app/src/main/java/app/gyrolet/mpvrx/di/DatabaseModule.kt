@@ -27,7 +27,12 @@ import app.gyrolet.mpvrx.domain.network.NetworkImageRepository
 import app.gyrolet.mpvrx.domain.playbackstate.repository.PlaybackStateRepository
 import app.gyrolet.mpvrx.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import app.gyrolet.mpvrx.domain.thumbnail.ThumbnailRepository
+import app.gyrolet.mpvrx.preferences.AdvancedPreferences
 import app.gyrolet.mpvrx.repository.WatchStatsRepository
+import app.gyrolet.mpvrx.sync.DeviceSyncEngine
+import app.gyrolet.mpvrx.sync.DeviceSyncManager
+import app.gyrolet.mpvrx.sync.DeviceSyncStore
+import app.gyrolet.mpvrx.sync.SyncSettingsTracker
 import kotlinx.serialization.json.Json
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.singleOf
@@ -1202,7 +1207,7 @@ val DatabaseModule =
 
     single { ThumbnailRepository(androidContext()) }
     single { NetworkImageRepository(context = androidContext(), networkRepository = get()) }
-    single { WatchStatsRepository(androidContext()) }
+    single { WatchStatsRepository(androidContext(), get<AdvancedPreferences>().enableRecentlyPlayed) }
 
     single { get<MpvRxDatabase>().audiobookDao() }
     single { get<MpvRxDatabase>().playbackBookmarkDao() }
@@ -1235,6 +1240,14 @@ val DatabaseModule =
     single {
       NetworkCredentialCipher(AndroidNetworkCredentialKey::getOrCreate)
     }
+
+    single { DeviceSyncStore(androidContext()) }
+
+    single { SyncSettingsTracker(androidContext(), get()) }
+
+    single { DeviceSyncEngine(androidContext(), get(), get(), get(), get(), get(), get()) }
+
+    single { DeviceSyncManager(androidContext(), get(), get(), get()) }
 
     single {
       XtreamClient(

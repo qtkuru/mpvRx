@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.Surface
@@ -89,7 +90,7 @@ fun InlineSearchBar(
   Surface(
     modifier = Modifier.windowInsetsPadding(windowInsets).then(modifier),
     shape = shape,
-    color = containerColor ?: SearchBarDefaults.colors().containerColor,
+    color = containerColor ?: MaterialTheme.colorScheme.surfaceContainerHigh,
     tonalElevation = tonalElevation,
     shadowElevation = shadowElevation,
   ) {

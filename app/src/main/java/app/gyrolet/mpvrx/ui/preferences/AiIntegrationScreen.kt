@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * This program is free software: you can redistribute it and/or modify
@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,16 +48,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.preferences.AiPreferences
 import app.gyrolet.mpvrx.preferences.AiProvider
+import app.gyrolet.mpvrx.preferences.FullSubtitleEngine
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
+import app.gyrolet.mpvrx.presentation.components.AppSecureTextField
 import app.gyrolet.mpvrx.repository.ai.AiModelInfo
 import app.gyrolet.mpvrx.repository.ai.AiService
+import app.gyrolet.mpvrx.repository.ai.GeminiClient
+import app.gyrolet.mpvrx.repository.ai.GeminiModels
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.preferences.PreferenceCard
@@ -74,7 +79,6 @@ import me.zhanghai.compose.preference.TextFieldPreference
 import org.koin.compose.koinInject
 import app.gyrolet.mpvrx.presentation.components.AppAlertDialog as AlertDialog
 import app.gyrolet.mpvrx.presentation.components.AppDialogTextButton as TextButton
-import app.gyrolet.mpvrx.presentation.components.AppSecureTextField
 import app.gyrolet.mpvrx.presentation.components.AppTextField as TextField
 import app.gyrolet.mpvrx.ui.components.AppToast as Toast
 import app.gyrolet.mpvrx.ui.preferences.components.AppListPreference as ListPreference
@@ -138,6 +142,13 @@ object AiIntegrationScreen : ScrollableSettingsScreen {
     val aiService = koinInject<AiService>()
     val scope = rememberCoroutineScope()
 
+    val master by preferences.globalEnabled.collectAsState()
+    val offline =
+      androidx.lifecycle.viewmodel.compose
+        .viewModel<OfflineTinyASRViewModel>()
+    LaunchedEffect(master) {
+      if (!master && offline.busy) offline.cancel()
+    }
     val enabled by preferences.enabled.collectAsState()
     val provider by preferences.provider.collectAsState()
     val openCodeKey by preferences.openCodeApiKey.collectAsState()
@@ -147,6 +158,8 @@ object AiIntegrationScreen : ScrollableSettingsScreen {
     val openrouterKey by preferences.openrouterApiKey.collectAsState()
     val togetherKey by preferences.togetherApiKey.collectAsState()
     val customOpenAiKey by preferences.customOpenAiApiKey.collectAsState()
+    val geminiKey by preferences.geminiApiKey.collectAsState()
+    val geminiAutoState by preferences.geminiAutoState.collectAsState()
     val customOpenAiBaseUrl by preferences.customOpenAiBaseUrl.collectAsState()
     val selectedModel by preferences.selectedModelFor(provider).collectAsState()
     val customPromptEnabled by preferences.customPromptEnabled.collectAsState()
@@ -158,9 +171,7 @@ object AiIntegrationScreen : ScrollableSettingsScreen {
     val subtitleFormatWithAi by preferences.subtitleFormatWithAi.collectAsState()
     val subtitleTranslationEnabled by preferences.subtitleTranslationEnabled.collectAsState()
     val subtitleTranslationFirstTime by preferences.subtitleTranslationFirstTime.collectAsState()
-    val subtitleGenerationOutputFormat by preferences.subtitleGenerationOutputFormat.collectAsState()
     val autoTranslateLanguages by preferences.autoTranslateLanguages.collectAsState()
-    val realtimeSubsEnabled by preferences.realtimeSubsEnabled.collectAsState()
 
     var models by remember { mutableStateOf<List<AiModelInfo>>(emptyList()) }
     var isLoadingModels by remember { mutableStateOf(false) }
@@ -182,6 +193,7 @@ object AiIntegrationScreen : ScrollableSettingsScreen {
         AiProvider.OPENCODE -> openCodeKey
         AiProvider.GROQ -> groqKey
         AiProvider.OPENAI -> openaiKey
+        AiProvider.GEMINI -> geminiKey
         AiProvider.ANTHROPIC -> anthropicKey
         AiProvider.OPENROUTER -> openrouterKey
         AiProvider.TOGETHER -> togetherKey
@@ -236,6 +248,9 @@ object AiIntegrationScreen : ScrollableSettingsScreen {
               )
             ) {
               selectedPreference.set(fetchedModels.first().id)
+            }
+            if (requestedProvider == AiProvider.GEMINI && selectedPreference.get() == GeminiModels.AUTO) {
+              aiService.resolveGeminiAutoModel()
             }
           }.onFailure { e ->
             if (requestId == modelLoadRequestId &&
@@ -312,9 +327,24 @@ object AiIntegrationScreen : ScrollableSettingsScreen {
               .settingsScaffoldPadding(padding)
               .then(settingsHighlight),
         ) {
+          item(key = "ai-master") {
+            PreferenceCard {
+              SwitchPreference(
+                value = master,
+                onValueChange = { preferences.globalEnabled.set(it) },
+                title = { Text(stringResource(R.string.ai_master)) },
+                summary = { Text(stringResource(R.string.ai_master_summary)) },
+              )
+            }
+          }
+          if (!master) return@LazyColumn
+          item(key = "offline-tinyasr") { OfflineTinyASRCard(offline) }
+          item(key = "full-subtitles") { FullSubtitleSettings(preferences) }
+          if (app.gyrolet.mpvrx.BuildConfig.IS_PLAY_STORE_BUILD) return@LazyColumn
+
           item {
             PreferenceSectionHeader(
-              position = PreferenceSectionPosition.First,
+              position = PreferenceSectionPosition.Middle,
               title = stringResource(R.string.pref_ai_features_section),
               modifier = if (enabled) Modifier.settingsSearchTarget(R.string.pref_section_ai_title) else Modifier,
             )
@@ -334,7 +364,7 @@ object AiIntegrationScreen : ScrollableSettingsScreen {
                 },
                 summary = {
                   Text(
-                    if (enabled) "AI features are active" else "AI features are disabled",
+                    stringResource(R.string.tiny_optional_ai),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 },
@@ -405,6 +435,14 @@ object AiIntegrationScreen : ScrollableSettingsScreen {
                     "sk-...",
                     openaiKey,
                     preferences.openaiApiKey::set,
+                  )
+                AiProvider.GEMINI ->
+                  ApiKeyInfo(
+                    "Gemini API Key",
+                    "Get your key from aistudio.google.com/apikey. Google may use free-tier data.",
+                    "AIza...",
+                    geminiKey,
+                    preferences.geminiApiKey::set,
                   )
                 AiProvider.ANTHROPIC ->
                   ApiKeyInfo(
@@ -795,7 +833,16 @@ object AiIntegrationScreen : ScrollableSettingsScreen {
                           )
                           Text(
                             text =
-                              if (selectedModel.isNotBlank()) {
+                              if (provider == AiProvider.GEMINI && selectedModel == GeminiModels.AUTO) {
+                                val status = GeminiClient.autoStatus(geminiAutoState, geminiKey)
+                                val plan =
+                                  when (status?.isBilled) {
+                                    true -> ", billed key"
+                                    false -> ", free key"
+                                    null -> ""
+                                  }
+                                if (status == null) "Auto" else "Auto: ${status.model}$plan"
+                              } else if (selectedModel.isNotBlank()) {
                                 modelDisplayNames[selectedModel] ?: selectedModel
                               } else {
                                 "Tap to select a model"
@@ -1019,183 +1066,6 @@ object AiIntegrationScreen : ScrollableSettingsScreen {
                     )
                   },
                 )
-              }
-            }
-
-            item {
-              PreferenceSectionHeader(
-                position = PreferenceSectionPosition.Middle,
-                title = stringResource(R.string.pref_stt_section),
-                modifier = Modifier.settingsSearchTarget(R.string.search_stt_title),
-              )
-            }
-
-            item {
-              PreferenceCard {
-                val sttProviders = listOf(AiProvider.GROQ, AiProvider.OPENAI, AiProvider.OPENROUTER)
-                val sttProvider by preferences.sttProvider.collectAsState()
-                val sttModel by preferences.sttModelFor(sttProvider).collectAsState()
-
-                SwitchPreference(
-                  modifier = Modifier.settingsSearchTarget(R.string.pref_stt_title),
-                  value = realtimeSubsEnabled,
-                  onValueChange = { preferences.realtimeSubsEnabled.set(it) },
-                  title = {
-                    Text(
-                      androidx.compose.ui.res
-                        .stringResource(app.gyrolet.mpvrx.R.string.pref_stt_title),
-                    )
-                  },
-                  summary = {
-                    Text(
-                      androidx.compose.ui.res
-                        .stringResource(app.gyrolet.mpvrx.R.string.pref_stt_summary),
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  },
-                )
-
-                PreferenceDivider()
-
-                ExpressivePreferenceItem {
-                  ListPreference(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_stt_output_format_title),
-                    value = subtitleGenerationOutputFormat,
-                    enabled = realtimeSubsEnabled,
-                    onValueChange = { preferences.subtitleGenerationOutputFormat.set(it) },
-                    values = listOf("srt", "vtt"),
-                    valueToText = {
-                      androidx.compose.ui.text
-                        .AnnotatedString(it.uppercase())
-                    },
-                    title = {
-                      Text(
-                        androidx.compose.ui.res
-                          .stringResource(app.gyrolet.mpvrx.R.string.pref_stt_output_format_title),
-                      )
-                    },
-                    summary = {
-                      Text(
-                        subtitleGenerationOutputFormat.uppercase(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      )
-                    },
-                  )
-                }
-
-                PreferenceDivider()
-
-                ExpressivePreferenceItem {
-                  ListPreference(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_stt_provider_title),
-                    value = sttProvider,
-                    enabled = realtimeSubsEnabled,
-                    onValueChange = preferences.sttProvider::set,
-                    values = sttProviders,
-                    valueToText = {
-                      androidx.compose.ui.text
-                        .AnnotatedString(it.displayName)
-                    },
-                    title = {
-                      Text(
-                        androidx.compose.ui.res
-                          .stringResource(app.gyrolet.mpvrx.R.string.pref_stt_provider_title),
-                      )
-                    },
-                    summary = {
-                      Text(
-                        androidx.compose.ui.res
-                          .stringResource(app.gyrolet.mpvrx.R.string.pref_stt_provider_summary),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      )
-                    },
-                  )
-                }
-
-                PreferenceDivider()
-
-                SttModelSelector(
-                  sttProvider = sttProvider,
-                  sttModel = sttModel,
-                  apiKey =
-                    when (sttProvider) {
-                      AiProvider.GROQ -> groqKey
-                      AiProvider.OPENAI -> openaiKey
-                      AiProvider.OPENROUTER -> openrouterKey
-                      else -> ""
-                    },
-                  onSelectModel = { preferences.sttModelFor(sttProvider).set(it) },
-                )
-
-                PreferenceDivider()
-
-                val sttLanguage by preferences.sttLanguage.collectAsState()
-                ExpressivePreferenceItem {
-                  ListPreference(
-                    modifier = Modifier.settingsSearchTarget(R.string.pref_audio_language_title),
-                    value = sttLanguage,
-                    enabled = realtimeSubsEnabled,
-                    onValueChange = { preferences.sttLanguage.set(it) },
-                    values =
-                      listOf(
-                        "",
-                        "en",
-                        "es",
-                        "fr",
-                        "de",
-                        "hi",
-                        "ja",
-                        "zh",
-                        "ko",
-                        "pt",
-                        "ru",
-                        "ar",
-                        "it",
-                        "nl",
-                        "pl",
-                        "tr",
-                        "vi",
-                        "th",
-                      ),
-                    valueToText = { lang ->
-                      androidx.compose.ui.text.AnnotatedString(
-                        when (lang) {
-                          "" -> "Auto-detect"
-                          "en" -> "English"
-                          "es" -> "Spanish"
-                          "fr" -> "French"
-                          "de" -> "German"
-                          "hi" -> "Hindi"
-                          "ja" -> "Japanese"
-                          "zh" -> "Chinese"
-                          "ko" -> "Korean"
-                          "pt" -> "Portuguese"
-                          "ru" -> "Russian"
-                          "ar" -> "Arabic"
-                          "it" -> "Italian"
-                          "nl" -> "Dutch"
-                          "pl" -> "Polish"
-                          "tr" -> "Turkish"
-                          "vi" -> "Vietnamese"
-                          "th" -> "Thai"
-                          else -> lang
-                        },
-                      )
-                    },
-                    title = {
-                      Text(
-                        androidx.compose.ui.res
-                          .stringResource(app.gyrolet.mpvrx.R.string.pref_audio_language_title),
-                      )
-                    },
-                    summary = {
-                      Text(
-                        if (sttLanguage.isBlank()) "Auto-detect speech language" else sttLanguage.uppercase(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      )
-                    },
-                  )
-                }
               }
             }
 
@@ -1438,145 +1308,38 @@ object AiIntegrationScreen : ScrollableSettingsScreen {
   )
 
   @Composable
-  private fun SttModelSelector(
-    sttProvider: AiProvider,
-    sttModel: String,
-    apiKey: String,
-    onSelectModel: (String) -> Unit,
-  ) {
-    val aiService = koinInject<AiService>()
-    val preferences = koinInject<AiPreferences>()
-    val json = koinInject<Json>()
-    val context = LocalContext.current
-    var showDialog by remember { mutableStateOf(false) }
-    var sttModels by remember { mutableStateOf<List<AiModelInfo>>(emptyList()) }
-    var isLoadingStt by remember { mutableStateOf(false) }
-    var requestId by remember { mutableStateOf(0) }
-    val scope = rememberCoroutineScope()
+  private fun FullSubtitleSettings(preferences: AiPreferences) {
+    val engine by preferences.fullSubtitleEngine.collectAsState()
+    val model by preferences.geminiSttModel.collectAsState()
+    val background by preferences.backgroundSubtitleGeneration.collectAsState()
+    val cloudAllowed = !app.gyrolet.mpvrx.BuildConfig.IS_PLAY_STORE_BUILD
 
-    fun cachedModels(): List<AiModelInfo> =
-      runCatching {
-        json.decodeFromString(
-          kotlinx.serialization.builtins.ListSerializer(AiModelInfo.serializer()),
-          preferences.sttAvailableModelsFor(sttProvider).get(),
+    PreferenceCard {
+      if (cloudAllowed) {
+        SpeechChoicePreference(
+          value = engine,
+          onValueChange = preferences.fullSubtitleEngine::set,
+          values = FullSubtitleEngine.entries,
+          title = { Text(stringResource(R.string.pref_full_subtitle_engine)) },
+          summary = { Text(engine.displayName) },
+          valueToText = { AnnotatedString(it.displayName) },
         )
-      }.getOrDefault(emptyList())
-
-    fun refreshModels(
-      openWhenReady: Boolean,
-      showError: Boolean,
-    ) {
-      val requestedProvider = sttProvider
-      val currentRequest = ++requestId
-      isLoadingStt = true
-      scope.launch {
-        aiService
-          .fetchSpeechModelsForProvider(requestedProvider)
-          .onSuccess { fetchedModels ->
-            if (currentRequest != requestId || requestedProvider != sttProvider) return@onSuccess
-            sttModels = fetchedModels
-            preferences.sttAvailableModelsFor(requestedProvider).set(
-              json.encodeToString(
-                kotlinx.serialization.builtins.ListSerializer(AiModelInfo.serializer()),
-                fetchedModels,
-              ),
-            )
-            if (fetchedModels.none { it.id == sttModel }) onSelectModel(fetchedModels.first().id)
-            if (openWhenReady) showDialog = true
-          }.onFailure { error ->
-            if (currentRequest == requestId && showError) {
-              Toast
-                .makeText(
-                  context,
-                  context.getString(
-                    R.string.toast_failed_to_load_models,
-                    error.message ?: context.getString(R.string.generic_unknown_error),
-                  ),
-                  Toast.LENGTH_SHORT,
-                ).show()
-            }
-          }
-        if (currentRequest == requestId) isLoadingStt = false
-      }
-    }
-
-    LaunchedEffect(sttProvider, apiKey) {
-      requestId++
-      isLoadingStt = false
-      sttModels = cachedModels()
-      if (apiKey.isNotBlank()) {
-        delay(600L)
-        refreshModels(openWhenReady = false, showError = false)
-      }
-    }
-
-    Surface(
-      onClick = {
-        if (sttModels.isNotEmpty()) {
-          showDialog = true
-        }
-        if (!isLoadingStt) refreshModels(openWhenReady = sttModels.isEmpty(), showError = true)
-      },
-      shape = if (LocalInsidePreferenceCard.current) MaterialTheme.shapes.small else MaterialTheme.shapes.medium,
-      color =
-        if (LocalInsidePreferenceCard.current) {
-          androidx.compose.ui.graphics.Color.Transparent
-        } else {
-          MaterialTheme.colorScheme.surfaceVariant
-            .copy(
-              alpha = 0.3f,
-            )
-        },
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .then(
-            if (LocalInsidePreferenceCard.current) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-          ),
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text =
-              androidx.compose.ui.res
-                .stringResource(app.gyrolet.mpvrx.R.string.ui_real_time_model),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-          )
-          Text(
-            text =
-              if (sttModel.isNotBlank()) {
-                sttModel
-              } else if (isLoadingStt) {
-                "Loading..."
-              } else {
-                "Tap to select STT model"
-              },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        if (isLoadingStt) {
-          CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-        } else {
-          Icon(
-            Icons.RoundedFilled.ArrowDropDown,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (engine == FullSubtitleEngine.GEMINI) {
+          SpeechChoicePreference(
+            value = model,
+            onValueChange = preferences.geminiSttModel::set,
+            values = listOf("") + GeminiModels.SPEECH_MODELS,
+            title = { Text(stringResource(R.string.pref_gemini_speech_model)) },
+            summary = { Text(model.ifBlank { "Auto" }) },
+            valueToText = { AnnotatedString(it.ifBlank { "Auto" }) },
           )
         }
       }
-    }
-
-    if (showDialog) {
-      ModelSearchDialog(
-        models = sttModels,
-        selectedModelId = sttModel,
-        onSelect = onSelectModel,
-        onDismiss = { showDialog = false },
+      SwitchPreference(
+        value = background,
+        onValueChange = preferences.backgroundSubtitleGeneration::set,
+        title = { Text(stringResource(R.string.pref_background_subtitle_generation)) },
+        summary = { Text(stringResource(R.string.pref_background_subtitle_generation_summary)) },
       )
     }
   }

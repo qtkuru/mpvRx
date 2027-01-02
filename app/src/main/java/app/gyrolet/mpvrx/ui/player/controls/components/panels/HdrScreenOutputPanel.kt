@@ -21,9 +21,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -49,9 +52,16 @@ import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.HdrScreenMode
 import app.gyrolet.mpvrx.ui.player.LinearToneMap
 import app.gyrolet.mpvrx.ui.player.PlayerViewModel
+import app.gyrolet.mpvrx.ui.player.controls.components.sheets.playerSheetBorder
+import app.gyrolet.mpvrx.ui.player.controls.components.sheets.playerSheetSelectionColor
+import app.gyrolet.mpvrx.ui.player.controls.components.sheets.trackInk
+import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
+import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
+import app.gyrolet.mpvrx.ui.theme.connectedShape
 import app.gyrolet.mpvrx.ui.theme.spacing
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HdrScreenOutputPanel(
   viewModel: PlayerViewModel,
@@ -81,7 +91,14 @@ fun HdrScreenOutputPanel(
       }
       if (supportedModes.isNotEmpty()) {
         val peak = preview.peakNits
-        val peakLabel = if (peak == null) stringResource(R.string.hdr_preview_default) else stringResource(R.string.hdr_preview_nits, peak)
+        val peakLabel =
+          if (peak ==
+            null
+          ) {
+            stringResource(R.string.hdr_preview_default)
+          } else {
+            stringResource(R.string.hdr_preview_nits, peak)
+          }
         Column {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -93,17 +110,19 @@ fun HdrScreenOutputPanel(
               Text(stringResource(R.string.hdr_preview_reset))
             }
           }
+          val peakSliderState = remember { SliderState((peak ?: 250).toFloat(), 0, 100f..1000f) }
+          peakSliderState.value = (peak ?: 250).toFloat()
           Slider(
-            value = (peak ?: 250).toFloat(),
+            state = peakSliderState,
             onValueChange = { viewModel.previewHdr(preview.copy(peakNits = it.roundToInt())) },
-            valueRange = 100f..1000f,
           )
         }
       }
       // OFF is the default state controlled by the HDR toggle button, not shown here.
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        HdrScreenMode.selectableModes.forEach { option ->
+      Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
+        HdrScreenMode.selectableModes.forEachIndexed { index, option ->
           HdrModeOption(
+            shape = connectedShape(index, HdrScreenMode.selectableModes.size, ConnectedLayout.Vertical),
             viewModel = viewModel,
             mode = option,
             selected = mode == option,
@@ -181,15 +200,16 @@ private fun HdrModeOption(
   enabled: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  shape: Shape,
 ) {
   val colors = MaterialTheme.colorScheme
-  val shape = TrackShape
-  val containerColor = if (selected) colors.primary else colors.onSurface.copy(alpha = 0.06f)
-  val contentColor = when {
-    !enabled -> colors.onSurface.copy(alpha = 0.38f)
-    selected -> colors.onPrimary
-    else -> colors.onSurface
-  }
+  val containerColor = playerSheetSelectionColor(selected && enabled)
+  val contentColor =
+    when {
+      !enabled -> colors.onSurface.copy(alpha = 0.38f)
+      selected -> trackInk(true)
+      else -> colors.onSurface
+    }
 
   Surface(
     modifier =
@@ -199,6 +219,7 @@ private fun HdrModeOption(
         .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
     shape = shape,
     color = containerColor,
+    border = playerSheetBorder(selected && enabled),
     contentColor = contentColor,
   ) {
     Row(
@@ -232,7 +253,11 @@ private fun HdrModeOption(
           Box {
             TextButton(
               enabled = enabled,
-              colors = ButtonDefaults.textButtonColors(contentColor = contentColor, containerColor = contentColor.copy(alpha = 0.09f)),
+              colors =
+                ButtonDefaults.textButtonColors(
+                  contentColor = contentColor,
+                  containerColor = contentColor.copy(alpha = 0.09f),
+                ),
               onClick = { expanded = true },
             ) {
               Text(preview.algorithm.option + " ▾")

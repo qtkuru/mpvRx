@@ -1,3 +1,12 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 package app.gyrolet.mpvrx.ui.browser
 
 import androidx.compose.runtime.Stable
@@ -13,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
+import app.gyrolet.mpvrx.ui.theme.NavigationTokens
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -47,11 +57,11 @@ internal class NavigationJellyMotion(
   private val scaleX = NavigationJellySpring(1.0, 250.0, 0.6)
   private val scaleY = NavigationJellySpring(1.0, 250.0, 0.7)
   private val panel = NavigationJellySpring(0.0, 300.0, 1.0)
-  private val distortionDamping = 18.0 / (2 * sqrt(240.0 * 0.9))
-  private val trackY = NavigationJellySpring(0.0, 240.0 / 0.9, distortionDamping)
-  private val trackX = NavigationJellySpring(1.0, 240.0 / 0.9, distortionDamping)
-  private val trackPress = NavigationJellySpring(1.0, 240.0 / 0.9, distortionDamping)
-  private val glow = NavigationJellySpring(0.0, 240.0 / 0.9, distortionDamping)
+  private val distortionDamping = NavigationTokens.trackDamping
+  private val trackY = NavigationJellySpring(0.0, NavigationTokens.TrackStiffness, distortionDamping)
+  private val trackX = NavigationJellySpring(1.0, NavigationTokens.TrackStiffness, distortionDamping)
+  private val trackPress = NavigationJellySpring(1.0, NavigationTokens.TrackStiffness, distortionDamping)
+  private val glow = NavigationJellySpring(0.0, NavigationTokens.TrackStiffness, distortionDamping)
   private var target = position.value
   private var pressTarget = 0.0
   private var shapeTarget = 1.0

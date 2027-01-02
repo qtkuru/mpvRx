@@ -1,7 +1,18 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 package app.gyrolet.mpvrx.repository
 
 import android.content.Context
 import android.util.AtomicFile
+import androidx.compose.runtime.Immutable
+import app.gyrolet.mpvrx.preferences.preference.Preference
 import app.gyrolet.mpvrx.ui.player.DeclaredPlaybackMediaKind
 import app.gyrolet.mpvrx.ui.player.PlaybackItem
 import app.gyrolet.mpvrx.ui.player.declaredMediaKind
@@ -21,6 +32,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 @Serializable
+@Immutable
 data class WatchStatsSnapshot(
   val totalSeconds: Long = 0,
   val audioSeconds: Long = 0,
@@ -44,6 +56,7 @@ data class WatchMediaStats(
 
 class WatchStatsRepository(
   context: Context,
+  private val enableRecentlyPlayed: Preference<Boolean>,
 ) {
   private val file = AtomicFile(File(context.filesDir, "watch_stats.json"))
   private val json = Json { ignoreUnknownKeys = true }
@@ -118,10 +131,14 @@ class WatchStatsRepository(
       _revision.value++
     }
 
-  private suspend fun update(transform: (WatchStatsSnapshot) -> WatchStatsSnapshot) =
+  private suspend fun update(transform: (WatchStatsSnapshot) -> WatchStatsSnapshot): Boolean =
     mutex.withLock {
       withContext(Dispatchers.IO) {
+        // Recheck inside the serialization lock: a queued tick or cancellation flush may
+        // have been scheduled before the history preference was switched off.
+        if (!enableRecentlyPlayed.get()) return@withContext false
         val updated = transform(readCached())
+        if (!enableRecentlyPlayed.get()) return@withContext false
         // Kept even if the write fails, so the next update persists it instead of losing it.
         cached = updated
         val output = file.startWrite()
@@ -136,6 +153,7 @@ class WatchStatsRepository(
           file.failWrite(output)
           Log.e(TAG, "Unable to save watch statistics", error)
         }
+        true
       }
     }
 

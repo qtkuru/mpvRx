@@ -29,6 +29,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -63,6 +64,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -82,13 +84,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -109,6 +114,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -133,9 +139,11 @@ import app.gyrolet.mpvrx.ui.player.resolutionLabelBadge
 import app.gyrolet.mpvrx.ui.player.sourceBadge
 import app.gyrolet.mpvrx.ui.player.videoCodecBadge
 import app.gyrolet.mpvrx.ui.theme.AppMotion
+import app.gyrolet.mpvrx.ui.theme.AppShapeScale
 import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
 import app.gyrolet.mpvrx.ui.theme.ConnectedShapeTokens
 import app.gyrolet.mpvrx.ui.theme.LocalDarkAppColorScheme
+import app.gyrolet.mpvrx.ui.theme.appPressFeedback
 import app.gyrolet.mpvrx.ui.theme.rememberConnectedShape
 import app.gyrolet.mpvrx.ui.tv.focusableWhen
 import app.gyrolet.mpvrx.ui.tv.tvFocusMemory
@@ -143,6 +151,8 @@ import app.gyrolet.mpvrx.ui.utils.LocalNavigationPageActive
 import app.gyrolet.mpvrx.utils.device.DeviceFormFactor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.floor
+import kotlin.math.min
 import kotlin.math.roundToInt
 import app.gyrolet.mpvrx.ui.components.AppToast as Toast
 
@@ -279,22 +289,24 @@ fun JellyfinHeroBanner(
       }
     ) * configuration.fontScale.coerceAtLeast(1f)
 
+  val heroShape = MaterialTheme.shapes.extraLargeIncreased
+
   Column(
     modifier =
       modifier
         .fillMaxWidth()
         .onFocusChanged { hasFocus = it.hasFocus }
         .focusGroup(),
-    verticalArrangement = Arrangement.spacedBy(JellyfinSpacing.HeaderGap),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    // The gutter sits outside the carousel, so slides morph against the same edge every row uses
-    // and nothing scrolls into the screen margin.
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = gutter)) {
+    // Let the carousel bleed edge-to-edge while keeping resting slides aligned with the gutter.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
       HorizontalMultiBrowseCarousel(
         state = carouselState,
-        preferredItemWidth = (maxWidth - HeroPeekWidth).coerceIn(1.dp, HeroMaxItemWidth),
+        preferredItemWidth = (maxWidth - gutter * 2 - HeroPeekWidth).coerceIn(1.dp, HeroMaxItemWidth),
         modifier = Modifier.fillMaxWidth().height(heroHeight),
         itemSpacing = JellyfinSpacing.CarouselItemGap,
+        contentPadding = PaddingValues(horizontal = gutter),
         flingBehavior = CarouselDefaults.singleAdvanceFlingBehavior(carouselState),
       ) { index ->
         val item = items.getOrNull(index) ?: return@HorizontalMultiBrowseCarousel
@@ -302,6 +314,8 @@ fun JellyfinHeroBanner(
           item = item,
           server = server,
           isCurrent = index == currentItem,
+          heroShape = heroShape,
+          reduceMotion = reduceMotion,
           onPlay = { onPlay(item) },
           onDetails = { onDetails(item) },
           onReveal = { scope.launch { carouselState.animateScrollToItem(index) } },
@@ -312,30 +326,54 @@ fun JellyfinHeroBanner(
     if (items.size > 1) {
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        FilledTonalIconButton(
-          modifier = Modifier.tvFocusHighlight(CircleShape),
-          onClick = { scope.launch { carouselState.animateScrollToItem((currentItem - 1 + items.size) % items.size) } },
+        if (isTelevision) {
+          FilledTonalIconButton(
+            modifier = Modifier.size(40.dp).tvFocusHighlight(CircleShape),
+            onClick = {
+              scope.launch {
+                carouselState.animateScrollToItem(
+                  (currentItem - 1 + items.size) % items.size,
+                )
+              }
+            },
+          ) {
+            Icon(
+              if (isRtl) Icons.RoundedFilled.ChevronRight else Icons.RoundedFilled.ChevronLeft,
+              stringResource(R.string.pref_gesture_media_previous),
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          Spacer(Modifier.width(12.dp))
+        }
+
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+          tonalElevation = 1.dp,
         ) {
-          Icon(
-            if (isRtl) Icons.RoundedFilled.ChevronRight else Icons.RoundedFilled.ChevronLeft,
-            stringResource(R.string.pref_gesture_media_previous),
+          SlidingWormDotsIndicator(
+            selectedItem = currentItem,
+            pageCount = items.size,
+            reduceMotion = reduceMotion,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
           )
         }
-        SlidingWormDotsIndicator(
-          selectedItem = currentItem,
-          pageCount = items.size,
-        )
-        FilledTonalIconButton(
-          modifier = Modifier.tvFocusHighlight(CircleShape),
-          onClick = { scope.launch { carouselState.animateScrollToItem((currentItem + 1) % items.size) } },
-        ) {
-          Icon(
-            if (isRtl) Icons.RoundedFilled.ChevronLeft else Icons.RoundedFilled.ChevronRight,
-            stringResource(R.string.pref_gesture_media_next),
-          )
+
+        if (isTelevision) {
+          Spacer(Modifier.width(12.dp))
+          FilledTonalIconButton(
+            modifier = Modifier.size(40.dp).tvFocusHighlight(CircleShape),
+            onClick = { scope.launch { carouselState.animateScrollToItem((currentItem + 1) % items.size) } },
+          ) {
+            Icon(
+              if (isRtl) Icons.RoundedFilled.ChevronLeft else Icons.RoundedFilled.ChevronRight,
+              stringResource(R.string.pref_gesture_media_next),
+              modifier = Modifier.size(20.dp),
+            )
+          }
         }
       }
     }
@@ -344,7 +382,7 @@ fun JellyfinHeroBanner(
 
 /**
  * One hero slide. Its content is laid out at full size and revealed by the carousel mask; text and
- * actions fade out as the slide narrows into a peek, and tapping a peek brings it forward.
+ * actions fade and settle in as the slide widens from a peek, while the backdrop gets subtle depth.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -352,14 +390,37 @@ private fun CarouselItemScope.JellyfinHeroSlide(
   item: JellyfinItem,
   server: JellyfinServer,
   isCurrent: Boolean,
+  heroShape: androidx.compose.ui.graphics.Shape,
+  reduceMotion: Boolean,
   onPlay: () -> Unit,
   onDetails: () -> Unit,
   onReveal: () -> Unit,
 ) {
   val context = LocalContext.current
   val isTelevision = DeviceFormFactor.isTelevision(context)
+  val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val artworkColors = LocalDarkAppColorScheme.current ?: MaterialTheme.colorScheme
   val drawInfo = carouselItemDrawInfo
+  val scrimColor = artworkColors.surfaceContainerLowest
+  val chipContainerColor = artworkColors.surfaceContainerHighest.copy(alpha = 0.72f)
+  val actionContainerColor = artworkColors.surfaceContainerHighest.copy(alpha = 0.78f)
+  val slideInteractionSource = remember { MutableInteractionSource() }
+  val playInteractionSource = remember { MutableInteractionSource() }
+  val detailsInteractionSource = remember { MutableInteractionSource() }
+  val trailerInteractionSource = remember { MutableInteractionSource() }
+  val innerCorner = 8.dp
+  val detailsButtonShape =
+    if (isRtl) {
+      RoundedCornerShape(topStart = innerCorner, bottomStart = innerCorner, topEnd = 50.dp, bottomEnd = 50.dp)
+    } else {
+      RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp, topEnd = innerCorner, bottomEnd = innerCorner)
+    }
+  val trailerButtonShape =
+    if (isRtl) {
+      RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp, topEnd = innerCorner, bottomEnd = innerCorner)
+    } else {
+      RoundedCornerShape(topStart = innerCorner, bottomStart = innerCorner, topEnd = 50.dp, bottomEnd = 50.dp)
+    }
   val backdropUrl =
     remember(server.serverUrl, item.id, item.backdropImageTag, item.primaryImageTag, server.accessToken) {
       if (!item.backdropImageTag.isNullOrBlank()) {
@@ -415,13 +476,16 @@ private fun CarouselItemScope.JellyfinHeroSlide(
     modifier =
       Modifier
         .fillMaxSize()
-        .maskClip(MaterialTheme.shapes.extraLarge)
+        .appPressFeedback(slideInteractionSource, pressedScale = 0.985f, reduceMotion = reduceMotion)
+        .maskClip(heroShape)
         .tvFocusMemory(listOf("hero", server.id, item.id))
-        .tvFocusHighlight(MaterialTheme.shapes.extraLarge, clipToShape = false)
+        .tvFocusHighlight(heroShape, clipToShape = false)
         .onFocusChanged { if (isTelevision && it.hasFocus && !isCurrent) onReveal() }
         .tvFocusGroup()
         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
         .clickable(
+          interactionSource = slideInteractionSource,
+          indication = null,
           onClickLabel = stringResource(R.string.jellyfin_details),
           onClick = { if (isCurrent) onDetails() else onReveal() },
         ),
@@ -430,7 +494,19 @@ private fun CarouselItemScope.JellyfinHeroSlide(
       url = backdropUrl,
       contentDescription = null,
       contentScale = ContentScale.Crop,
-      modifier = Modifier.fillMaxSize(),
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .graphicsLayer {
+            if (!reduceMotion) {
+              val range = drawInfo.maxSize - drawInfo.minSize
+              val reveal = if (range > 0f) ((drawInfo.size - drawInfo.minSize) / range).coerceIn(0f, 1f) else 1f
+              val zoom = lerp(1.06f, 1.0f, reveal)
+              scaleX = zoom
+              scaleY = zoom
+              translationX = (1f - reveal) * size.width * 0.03f
+            }
+          },
     )
 
     Box(
@@ -439,10 +515,10 @@ private fun CarouselItemScope.JellyfinHeroSlide(
           .fillMaxSize()
           .background(
             Brush.verticalGradient(
-              0.0f to Color.Black.copy(alpha = 0.28f),
-              0.25f to Color.Transparent,
-              0.6f to Color.Black.copy(alpha = 0.65f),
-              1.0f to Color.Black.copy(alpha = 0.96f),
+              0.0f to scrimColor.copy(alpha = 0.14f),
+              0.30f to Color.Transparent,
+              0.58f to scrimColor.copy(alpha = 0.56f),
+              1.0f to scrimColor.copy(alpha = 0.90f),
             ),
           ),
     )
@@ -454,22 +530,13 @@ private fun CarouselItemScope.JellyfinHeroSlide(
           .graphicsLayer {
             val range = drawInfo.maxSize - drawInfo.minSize
             val reveal = if (range > 0f) ((drawInfo.size - drawInfo.minSize) / range).coerceIn(0f, 1f) else 1f
-            alpha = ((reveal - 0.6f) / 0.4f).coerceIn(0f, 1f)
+            val contentProgress = ((reveal - 0.52f) / 0.48f).coerceIn(0f, 1f)
+            alpha = contentProgress
+            if (!reduceMotion) {
+              translationY = (1f - contentProgress) * 16.dp.toPx()
+            }
           },
     ) {
-      Surface(
-        modifier = Modifier.align(Alignment.TopStart).padding(20.dp),
-        shape = CircleShape,
-        color = Color.Black.copy(alpha = 0.45f),
-        contentColor = Color.White,
-      ) {
-        Text(
-          stringResource(R.string.jellyfin_featured),
-          style = MaterialTheme.typography.labelLarge,
-          modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-        )
-      }
-
       Column(
         modifier =
           Modifier
@@ -477,7 +544,7 @@ private fun CarouselItemScope.JellyfinHeroSlide(
             .padding(20.dp),
         verticalArrangement = Arrangement.Bottom,
       ) {
-        // Title / Logo (matches AFinity)
+        // Title / Logo
         if (!logoUrl.isNullOrBlank()) {
           Box(
             modifier =
@@ -522,39 +589,40 @@ private fun CarouselItemScope.JellyfinHeroSlide(
           Text(
             text = metaText,
             style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.8f),
+            color = Color.White.copy(alpha = 0.84f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(bottom = 8.dp),
           )
         }
-        // Badges Row (Rating, Year, Resolution)
+        // Badges Row (Type, Rating, Critic, Year, Resolution)
         FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp),
-          modifier = Modifier.padding(bottom = 12.dp),
+          modifier = Modifier.padding(bottom = 14.dp),
         ) {
-          // Type Pill (Featured)
+          // Type Pill
           Surface(
             shape = CircleShape,
-            color = artworkColors.primary,
+            color = artworkColors.primaryContainer,
+            contentColor = artworkColors.onPrimaryContainer,
           ) {
             Text(
               text = stringResource(if (item.isSeries) R.string.jellyfin_series else R.string.jellyfin_movie),
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
-              color = artworkColors.onPrimary,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             )
           }
 
           // Rating Pill
           item.communityRating?.let { rating ->
             Surface(
-              shape = RoundedCornerShape(6.dp),
-              color = Color.Black.copy(alpha = 0.6f),
+              shape = AppShapeScale.small,
+              color = chipContainerColor,
+              contentColor = Color.White,
             ) {
               Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
               ) {
@@ -566,48 +634,38 @@ private fun CarouselItemScope.JellyfinHeroSlide(
                 )
                 Text(
                   text = "%.1f".format(rating),
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                  color = Color.White,
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 )
               }
             }
           }
 
-          // Rotten Tomatoes / Critic Rating Pill
+          // Critic Rating Pill
           item.criticRating?.let { critic ->
             Surface(
-              shape = RoundedCornerShape(6.dp),
-              color = Color.Black.copy(alpha = 0.6f),
+              shape = AppShapeScale.small,
+              color = chipContainerColor,
+              contentColor = Color.White,
             ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-              ) {
-                Text(
-                  text = "🍅",
-                  style = MaterialTheme.typography.labelSmall,
-                )
-                Text(
-                  text = "${critic.roundToInt()}%",
-                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                  color = Color.White,
-                )
-              }
+              Text(
+                text = "RT ${critic.roundToInt()}%",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
             }
           }
 
           // Year Pill
           item.productionYear?.let { year ->
             Surface(
-              shape = RoundedCornerShape(6.dp),
-              color = Color.Black.copy(alpha = 0.6f),
+              shape = AppShapeScale.small,
+              color = chipContainerColor,
+              contentColor = Color.White,
             ) {
               Text(
                 text = year.toString(),
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
               )
             }
           }
@@ -616,30 +674,29 @@ private fun CarouselItemScope.JellyfinHeroSlide(
           val qualityBadges = remember(item.videoResolution, item.videoHdrType) { item.qualityFormatBadges() }
           if (qualityBadges.isNotEmpty()) {
             Surface(
-              shape = RoundedCornerShape(6.dp),
-              color = Color.Black.copy(alpha = 0.6f),
+              shape = AppShapeScale.small,
+              color = chipContainerColor,
             ) {
               MediaFormatBadges(
                 badges = qualityBadges,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 foreground = Color.White,
-                background = Color.Black,
-                logoHeight = 14.dp,
+                background = scrimColor,
+                logoHeight = 13.dp,
                 badgeSpacing = 5.dp,
               )
             }
           } else {
             item.qualityBadge?.let { badge ->
               Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = Color.Black.copy(alpha = 0.6f),
+                shape = AppShapeScale.small,
+                color = chipContainerColor,
               ) {
                 Text(
                   text = badge,
                   style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                  // Always-dark accent: colorScheme.primary is too dark for the black scrim in light mode.
-                  color = (LocalDarkAppColorScheme.current ?: MaterialTheme.colorScheme).primary,
-                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                  color = artworkColors.primary,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
               }
             }
@@ -654,7 +711,17 @@ private fun CarouselItemScope.JellyfinHeroSlide(
           Button(
             onClick = onPlay,
             enabled = isCurrent,
-            modifier = Modifier.weight(1f).heightIn(min = 52.dp).tvFocusHighlight(CircleShape),
+            interactionSource = playInteractionSource,
+            modifier =
+              Modifier
+                .weight(1f)
+                .heightIn(min = 52.dp)
+                .appPressFeedback(
+                  playInteractionSource,
+                  enabled = isCurrent,
+                  pressedScale = 0.96f,
+                  reduceMotion = reduceMotion,
+                ).tvFocusHighlight(CircleShape),
             shape = CircleShape,
             colors =
               ButtonDefaults.buttonColors(
@@ -689,64 +756,87 @@ private fun CarouselItemScope.JellyfinHeroSlide(
             )
           }
 
-          FilledTonalIconButton(
-            onClick = onDetails,
-            enabled = isCurrent,
-            modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
-            shape = CircleShape,
-            colors =
-              androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = Color.White.copy(alpha = 0.16f),
-                contentColor = Color.White,
-              ),
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Info,
-              contentDescription = stringResource(R.string.jellyfin_details),
-              modifier = Modifier.size(24.dp),
-            )
-          }
+            FilledTonalIconButton(
+              onClick = onDetails,
+              enabled = isCurrent,
+              interactionSource = detailsInteractionSource,
+              modifier =
+                Modifier
+                  .size(52.dp)
+                  .appPressFeedback(
+                    detailsInteractionSource,
+                    enabled = isCurrent,
+                    pressedScale = 0.94f,
+                    reduceMotion = reduceMotion,
+                  ).tvFocusHighlight(detailsButtonShape),
+              shape = detailsButtonShape,
+              colors =
+                IconButtonDefaults.filledTonalIconButtonColors(
+                  containerColor = actionContainerColor,
+                  contentColor = artworkColors.onSurface,
+                ),
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Info,
+                contentDescription = stringResource(R.string.jellyfin_details),
+                modifier = Modifier.size(22.dp),
+              )
+            }
 
-          FilledTonalIconButton(
-            onClick = {
-              val rawUrl = item.remoteTrailerUrl?.takeIf { it.isNotBlank() }
-              val trailerUrl =
-                if (!rawUrl.isNullOrBlank()) {
-                  if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
-                    rawUrl
+            FilledTonalIconButton(
+              onClick = {
+                val rawUrl = item.remoteTrailerUrl?.takeIf { it.isNotBlank() }
+                val trailerUrl =
+                  if (!rawUrl.isNullOrBlank()) {
+                    if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+                      rawUrl
+                    } else {
+                      "https://www.youtube.com/watch?v=$rawUrl"
+                    }
                   } else {
-                    "https://www.youtube.com/watch?v=$rawUrl"
+                    "https://www.youtube.com/results?search_query=${java.net.URLEncoder.encode(
+                      "${item.name} trailer",
+                      "UTF-8",
+                    )}"
                   }
-                } else {
-                  "https://www.youtube.com/results?search_query=${java.net.URLEncoder.encode(
-                    "${item.name} trailer",
-                    "UTF-8",
-                  )}"
+                val intent =
+                  Intent(Intent.ACTION_VIEW, Uri.parse(trailerUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  }
+                try {
+                  context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                  Toast.makeText(context, R.string.jellyfin_open_trailer_error, Toast.LENGTH_LONG).show()
                 }
-              val intent =
-                Intent(Intent.ACTION_VIEW, Uri.parse(trailerUrl)).apply {
-                  addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-              try {
-                context.startActivity(intent)
-              } catch (_: ActivityNotFoundException) {
-                Toast.makeText(context, R.string.jellyfin_open_trailer_error, Toast.LENGTH_LONG).show()
-              }
-            },
-            enabled = isCurrent,
-            shape = CircleShape,
-            modifier = Modifier.size(52.dp).tvFocusHighlight(CircleShape),
-            colors =
-              androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = Color.White.copy(alpha = 0.16f),
-                contentColor = Color.White,
-              ),
-          ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Movie,
-              contentDescription = stringResource(R.string.jellyfin_trailer),
-              modifier = Modifier.size(24.dp),
-            )
+              },
+              enabled = isCurrent,
+              interactionSource = trailerInteractionSource,
+              shape = trailerButtonShape,
+              modifier =
+                Modifier
+                  .size(52.dp)
+                  .appPressFeedback(
+                    trailerInteractionSource,
+                    enabled = isCurrent,
+                    pressedScale = 0.94f,
+                    reduceMotion = reduceMotion,
+                  ).tvFocusHighlight(trailerButtonShape),
+              colors =
+                IconButtonDefaults.filledTonalIconButtonColors(
+                  containerColor = actionContainerColor,
+                  contentColor = artworkColors.onSurface,
+                ),
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Movie,
+                contentDescription = stringResource(R.string.jellyfin_trailer),
+                modifier = Modifier.size(22.dp),
+              )
+            }
           }
         }
       }
@@ -754,59 +844,136 @@ private fun CarouselItemScope.JellyfinHeroSlide(
   }
 }
 
+private fun visibleDotCount(
+  pageCount: Int,
+  requestedDots: Int,
+): Int =
+  when {
+    requestedDots >= pageCount -> pageCount
+    requestedDots % 2 == 0 -> requestedDots - 1
+    else -> requestedDots
+  }
+
+private fun dotWindowStart(
+  pageFraction: Float,
+  pageCount: Int,
+  visibleDots: Int,
+): Float = (pageFraction - visibleDots / 2).coerceIn(0f, (pageCount - visibleDots).toFloat())
+
+private fun dotScale(
+  index: Int,
+  windowStart: Int,
+  pageCount: Int,
+  visibleDots: Int,
+  edgeScale: Float,
+): Float {
+  val windowEnd = windowStart + visibleDots - 1
+  return when {
+    index !in windowStart..windowEnd -> 0f
+    index == windowStart && windowStart > 0 -> edgeScale
+    index == windowEnd && windowEnd < pageCount - 1 -> edgeScale
+    else -> 1f
+  }
+}
+
+private fun wormStart(pageFraction: Float): Float {
+  val page = floor(pageFraction)
+  return page + ((pageFraction - page) * 2f - 1f).coerceIn(0f, 1f)
+}
+
+private fun wormEnd(pageFraction: Float): Float {
+  val page = floor(pageFraction)
+  return page + ((pageFraction - page) * 2f).coerceIn(0f, 1f)
+}
+
 @Composable
 private fun SlidingWormDotsIndicator(
   selectedItem: Int,
   pageCount: Int,
   modifier: Modifier = Modifier,
+  reduceMotion: Boolean = false,
   visibleDotCount: Int = 5,
+  dotWidth: Dp = 6.dp,
+  dotHeight: Dp = 5.dp,
+  activeDotWidth: Dp = 18.dp,
+  activeDotHeight: Dp = 6.dp,
+  edgeDotScale: Float = 0.65f,
+  spacing: Dp = 5.dp,
 ) {
   if (pageCount <= 1) return
 
-  val fraction by animateFloatAsState(
-    targetValue = selectedItem.coerceIn(0, pageCount - 1).toFloat(),
-    animationSpec = tween(300),
-    label = "jellyfin_carousel_indicator",
+  val fractionState =
+    animateFloatAsState(
+      targetValue = selectedItem.coerceIn(0, pageCount - 1).toFloat(),
+      animationSpec = if (reduceMotion) AppMotion.ReducedAlpha else AppMotion.Spatial.ExpressiveFast,
+      label = "jellyfin_carousel_indicator",
+    )
+
+  val activeColor = MaterialTheme.colorScheme.primary
+  val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+  val dots = visibleDotCount(pageCount, visibleDotCount)
+  val extraWidth = (activeDotWidth - dotWidth).coerceAtLeast(0.dp)
+
+  Spacer(
+    modifier =
+      modifier
+        .size(
+          width = dotWidth * dots + extraWidth + spacing * (dots - 1),
+          height = activeDotHeight,
+        ).drawWithCache {
+          val dotWPx = dotWidth.toPx()
+          val dotHPx = dotHeight.toPx()
+          val activeHPx = activeDotHeight.toPx()
+          val extraPx = extraWidth.toPx()
+          val stepPx = dotWPx + spacing.toPx()
+          val wormRadius = CornerRadius(activeHPx / 2f)
+          val centerY = activeHPx / 2f
+
+          onDrawBehind {
+            val pageFraction = fractionState.value.coerceIn(0f, (pageCount - 1).toFloat())
+            val windowStart = dotWindowStart(pageFraction, pageCount, dots)
+            val windowFloor = windowStart.toInt()
+            val windowProgress = windowStart - windowFloor
+            val lastDrawn = min(windowFloor + dots, pageCount - 1)
+            val isRtl = layoutDirection == LayoutDirection.Rtl
+
+            withTransform({
+              if (isRtl) scale(-1f, 1f)
+              translate(left = -windowStart * stepPx)
+            }) {
+              for (index in windowFloor..lastDrawn) {
+                val sizeFactor =
+                  lerp(
+                    dotScale(index, windowFloor, pageCount, dots, edgeDotScale),
+                    dotScale(index, windowFloor + 1, pageCount, dots, edgeDotScale),
+                    windowProgress,
+                  )
+                if (sizeFactor > 0f) {
+                  val shiftX = (index - pageFraction).coerceIn(0f, 1f) * extraPx
+                  val w = dotWPx * sizeFactor
+                  val h = dotHPx * sizeFactor
+                  val centerX = index * stepPx + shiftX + dotWPx / 2f
+                  drawRoundRect(
+                    color = inactiveColor,
+                    topLeft = Offset(centerX - w / 2f, centerY - h / 2f),
+                    size = Size(w, h),
+                    cornerRadius = CornerRadius(h / 2f),
+                  )
+                }
+              }
+
+              val start = wormStart(pageFraction)
+              val end = wormEnd(pageFraction)
+              drawRoundRect(
+                color = activeColor,
+                topLeft = Offset(start * stepPx, 0f),
+                size = Size((end - start) * stepPx + dotWPx + extraPx, activeHPx),
+                cornerRadius = wormRadius,
+              )
+            }
+          }
+        },
   )
-
-  val maxStart = (pageCount - visibleDotCount).coerceAtLeast(0).toFloat()
-  val windowStart = (fraction - (visibleDotCount - 1) / 2f).coerceIn(0f, maxStart)
-
-  Row(
-    modifier = modifier,
-    horizontalArrangement = Arrangement.spacedBy(5.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    val countToRender = visibleDotCount.coerceAtMost(pageCount)
-    repeat(countToRender) { dotIndex ->
-      val itemIndex = windowStart + dotIndex
-      val dist = kotlin.math.abs(fraction - itemIndex)
-      val activeFactor = (1f - dist).coerceIn(0f, 1f)
-
-      val isLeftEdge = dotIndex == 0 && windowStart > 0.1f
-      val isRightEdge = dotIndex == countToRender - 1 && windowStart < maxStart - 0.1f
-      val edgeScale = if (isLeftEdge || isRightEdge) 0.65f else 1.0f
-
-      val dotWidth = (6f + 12f * activeFactor) * edgeScale
-      val dotHeight = (5f + 1f * activeFactor) * edgeScale
-      val dotAlpha = 0.35f + 0.65f * activeFactor
-
-      Box(
-        modifier =
-          Modifier
-            .height(dotHeight.dp)
-            .width(dotWidth.dp)
-            .clip(CircleShape)
-            .background(
-              if (activeFactor > 0.4f) {
-                MaterialTheme.colorScheme.primary.copy(alpha = dotAlpha)
-              } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dotAlpha)
-              },
-            ),
-      )
-    }
-  }
 }
 
 // ============================================================================
@@ -2054,8 +2221,9 @@ fun JellyfinLibrariesCarousel(
   HorizontalMultiBrowseCarousel(
     state = state,
     preferredItemWidth = 248.dp,
-    modifier = modifier.fillMaxWidth().padding(horizontal = gutter).height(160.dp),
+    modifier = modifier.fillMaxWidth().height(160.dp),
     itemSpacing = JellyfinSpacing.CarouselItemGap,
+    contentPadding = PaddingValues(horizontal = gutter),
   ) { index ->
     val library = libraries.getOrNull(index) ?: return@HorizontalMultiBrowseCarousel
     val (url, icon) = rememberLibraryArtwork(library, server)

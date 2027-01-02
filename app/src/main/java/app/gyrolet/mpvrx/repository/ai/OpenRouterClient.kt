@@ -66,11 +66,16 @@ class OpenRouterClient(
   private val apiClient: OkHttpClient =
     client.withAiChatTimeouts()
 
-  override suspend fun fetchModels(apiKey: String): Result<List<AiModelInfo>> =
+  override suspend fun fetchModels(apiKey: String) = catalog(apiKey, "models?output_modalities=text")
+
+  private suspend fun catalog(
+    apiKey: String,
+    path: String,
+  ): Result<List<AiModelInfo>> =
     withContext(Dispatchers.IO) {
       runCatchingCancellable {
         val request =
-          bearerGetRequest("$BASE_URL/models", apiKey)
+          bearerGetRequest("$BASE_URL/$path", apiKey)
 
         apiClient.newCall(request).awaitResponse().use { response ->
           val body = response.body.string()

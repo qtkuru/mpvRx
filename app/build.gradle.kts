@@ -1,3 +1,12 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 import com.android.build.api.instrumentation.AsmClassVisitorFactory
 import com.android.build.api.instrumentation.ClassContext
 import com.android.build.api.instrumentation.ClassData
@@ -61,7 +70,7 @@ val sideloadDistributions = setOf("standard", "noVulkan", "fongmi")
 // AGP cannot build an app bundle while ABI splits produce multiple APKs (issuetracker 402800800).
 val isBundleBuild =
   gradle.startParameter.taskNames.any { it.substringAfterLast(':').startsWith("bundle") }
-val releaseVersionCode = 309
+val releaseVersionCode = 310
 val versionCodeBandSize = 10_000
 val stableVersionCode = releaseVersionCode * versionCodeBandSize + (versionCodeBandSize - 1)
 val ciUpdateBaseCode =
@@ -83,6 +92,13 @@ plugins {
   alias(libs.plugins.room)
   alias(libs.plugins.ktlint)
 }
+
+// Offline Compose audit (scripts/audit-offline.ps1): compiler reports are opt-in so normal
+// builds pay no report I/O. `-PmotionReports` is the perf/compose-motion harness's name for
+// the same switch; accept both.
+val composeReportsEnabled =
+  providers.gradleProperty("composeReports").isPresent ||
+    providers.gradleProperty("motionReports").isPresent
 
 androidComponents {
   onVariants(selector().all()) { variant ->
@@ -109,7 +125,7 @@ android {
     targetSdk = 36
     // Stable occupies the top of its version band.
     versionCode = stableVersionCode
-    versionName = "3.5.0"
+    versionName = "3.5.1"
 
     vectorDrawables {
       useSupportLibrary = true
@@ -333,7 +349,7 @@ androidComponents {
           .find { it.filterType == FilterConfiguration.FilterType.ABI }
           ?.identifier
 
-      if (isUniversalOnly && abi != null) {
+      if (isUniversalOnly && activeAbis.size > 1 && abi != null) {
         output.enabled.set(false)
       }
 
@@ -380,6 +396,10 @@ kotlin {
 
 composeCompiler {
   includeSourceInformation = false
+  if (composeReportsEnabled) {
+    reportsDestination.set(layout.buildDirectory.dir("compose-reports"))
+    metricsDestination.set(layout.buildDirectory.dir("compose-metrics"))
+  }
 }
 
 room {

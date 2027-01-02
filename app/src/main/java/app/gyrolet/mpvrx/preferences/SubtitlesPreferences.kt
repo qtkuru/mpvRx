@@ -9,6 +9,7 @@
 
 package app.gyrolet.mpvrx.preferences
 
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import app.gyrolet.mpvrx.preferences.preference.PreferenceStore
@@ -22,6 +23,7 @@ import app.gyrolet.mpvrx.ui.player.controls.components.panels.SubtitlesBorderSty
 const val DEFAULT_SUBTITLE_FONT_FAMILY = "sans-serif"
 const val LEGACY_DEFAULT_SUBTITLE_FONT_FAMILY = "Google Sans Flex"
 
+@Stable
 class SubtitlesPreferences(
   preferenceStore: PreferenceStore,
 ) {
@@ -63,6 +65,8 @@ class SubtitlesPreferences(
   val imageSubsColor = preferenceStore.getInt("image_subs_color", Color.White.toArgb())
   val secondarySubPinchZoom = preferenceStore.getBoolean("secondary_sub_pinch_zoom", false)
 
+  val matchSubtitleSizeInPortrait = preferenceStore.getBoolean("sub_match_size_portrait", false)
+  val subtitlesInsideVideo = preferenceStore.getBoolean("sub_inside_video", false)
   val overrideAssSubs = preferenceStore.getBoolean("sub_override_ass")
   val forceRtlSubtitles = preferenceStore.getBoolean("sub_force_ltr", false)
   val blendSubtitlesWithVideo = preferenceStore.getBoolean("sub_blend_with_video", false)
@@ -126,4 +130,10 @@ enum class SubtitleJustification(
   Center("center", Icons.RoundedFilled.FormatAlignCenter),
   Right("right", Icons.RoundedFilled.FormatAlignRight),
   Auto("auto", Icons.RoundedFilled.FormatAlignJustify),
+  ;
+
+  companion object {
+    /** The first asynchronous observation can be null; unrecognized native values select no override. */
+    fun fromMpvValue(value: String?): SubtitleJustification = entries.firstOrNull { it.value == value } ?: Auto
+  }
 }

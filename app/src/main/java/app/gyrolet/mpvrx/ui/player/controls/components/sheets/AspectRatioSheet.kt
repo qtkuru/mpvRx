@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -30,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,19 +39,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.gyrolet.mpvrx.R
-import app.gyrolet.mpvrx.ui.components.AppSlider
 import app.gyrolet.mpvrx.presentation.components.PlayerSheet
 import app.gyrolet.mpvrx.presentation.components.PlayerSheetSectionHeader
+import app.gyrolet.mpvrx.ui.components.AppSlider
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.VideoAspect
 import app.gyrolet.mpvrx.ui.player.controls.icon
+import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
+import app.gyrolet.mpvrx.ui.theme.connectedShape
 import app.gyrolet.mpvrx.ui.theme.spacing
 import app.gyrolet.mpvrx.presentation.components.AppTextField as OutlinedTextField
 
@@ -66,6 +65,9 @@ data class AspectRatio(
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AspectRatioSheet(
+  dynamicCrop: Boolean,
+  cropAllowed: Boolean,
+  onDynamicCrop: (Boolean) -> Unit,
   currentMode: VideoAspect,
   currentRatio: Double?,
   customRatios: List<AspectRatio>,
@@ -114,24 +116,19 @@ fun AspectRatioSheet(
           .padding(bottom = 8.dp),
     ) {
       PlayerSheetSectionHeader(stringResource(R.string.player_aspect_display_mode))
-      androidx.compose.foundation.layout.FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        VideoAspect.entries.forEach { mode ->
-          InputChip(
-            selected = (currentRatio ?: -1.0) <= 0 && currentMode == mode,
-            onClick = { onSelectMode(mode) },
-            label = { Text(stringResource(mode.titleRes)) },
-            leadingIcon = { Icon(mode.icon(), contentDescription = null) },
-            colors =
-              androidx.compose.material3.InputChipDefaults.inputChipColors(
-                containerColor = playerSheetSelectionColor(false),
-                selectedContainerColor = playerSheetSelectionColor(true),
-                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-              ),
-          )
-        }
+      PlayerConnectedGrid(
+        count = VideoAspect.entries.size,
+        modifier = Modifier.padding(horizontal = 20.dp),
+        minCellWidth = 112.dp,
+      ) { index, shape ->
+        val mode = VideoAspect.entries[index]
+        PlayerConnectedOption(
+          shape = shape,
+          selected = (currentRatio ?: -1.0) <= 0 && currentMode == mode,
+          onClick = { onSelectMode(mode) },
+          label = { Text(stringResource(mode.titleRes)) },
+          leadingIcon = { Icon(mode.icon(), contentDescription = null) },
+        )
       }
 
       // Preset ratios
@@ -140,24 +137,19 @@ fun AspectRatioSheet(
           .stringResource(app.gyrolet.mpvrx.R.string.ui_presets),
       )
 
-      androidx.compose.foundation.layout.FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        presetRatios.forEach { ratio ->
-          InputChip(
-            selected = currentRatio?.let { abs(it - ratio.ratio) < 0.01 } ?: false,
-            onClick = { onSelectRatio(ratio.ratio) },
-            label = { Text(ratio.label) },
-            leadingIcon = null,
-            colors =
-              androidx.compose.material3.InputChipDefaults.inputChipColors(
-                containerColor = playerSheetSelectionColor(false),
-                selectedContainerColor = playerSheetSelectionColor(true),
-                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-              ),
-          )
-        }
+      PlayerConnectedGrid(
+        count = presetRatios.size,
+        modifier = Modifier.padding(horizontal = 20.dp),
+        minCellWidth = 84.dp,
+      ) { index, shape ->
+        val ratio = presetRatios[index]
+        PlayerConnectedOption(
+          shape = shape,
+          selected = currentRatio?.let { abs(it - ratio.ratio) < 0.01 } ?: false,
+          onClick = { onSelectRatio(ratio.ratio) },
+          label = { Text(ratio.label) },
+          leadingIcon = null,
+        )
       }
 
       // Custom ratios
@@ -181,7 +173,7 @@ fun AspectRatioSheet(
                 androidx.compose.material3.InputChipDefaults.inputChipColors(
                   containerColor = playerSheetSelectionColor(false),
                   selectedContainerColor = playerSheetSelectionColor(true),
-                  selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                  selectedLabelColor = trackInk(true),
                 ),
               trailingIcon = {
                 Icon(
@@ -201,40 +193,29 @@ fun AspectRatioSheet(
         modifier = Modifier.padding(top = MaterialTheme.spacing.medium),
       )
 
-      // Advanced zoom (Rex): stretch or crop the horizontal and vertical axes
-      // independently, like MX Player's custom stretch.
       PlayerSheetSectionHeader(
-        stringResource(R.string.player_sheets_aspect_ratio_advanced_zoom_toggle),
+        title = stringResource(R.string.pref_section_advanced),
+        modifier = Modifier.padding(top = MaterialTheme.spacing.small),
       )
 
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .toggleable(value = advancedZoomEnabled, role = Role.Switch, onValueChange = onAdvancedZoomToggle)
-            .padding(horizontal = 20.dp),
-      ) {
-        Switch(checked = advancedZoomEnabled, onCheckedChange = null)
-        Spacer(modifier = Modifier.width(MaterialTheme.spacing.small))
-        Column {
-          Text(
-            text = stringResource(R.string.player_sheets_aspect_ratio_advanced_zoom_toggle),
-            style = MaterialTheme.typography.bodyMedium,
-            color =
-              if (advancedZoomEnabled) {
-                MaterialTheme.colorScheme.primary
-              } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-              },
-          )
-          Text(
-            text = stringResource(R.string.player_sheets_aspect_ratio_advanced_zoom_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
+      PlaybackSwitchRow(
+        shape = connectedShape(0, 2, ConnectedLayout.Vertical),
+        horizontalInset = 20.dp,
+        label = stringResource(R.string.dynamic_crop),
+        checked = dynamicCrop && cropAllowed,
+        enabled = cropAllowed,
+        summary = stringResource(if (cropAllowed) R.string.dynamic_crop_summary else R.string.dynamic_crop_config),
+        onChange = onDynamicCrop,
+      )
+
+      PlaybackSwitchRow(
+        shape = connectedShape(1, 2, ConnectedLayout.Vertical),
+        horizontalInset = 20.dp,
+        label = stringResource(R.string.player_sheets_aspect_ratio_advanced_zoom_toggle),
+        checked = advancedZoomEnabled,
+        summary = stringResource(R.string.player_sheets_aspect_ratio_advanced_zoom_description),
+        onChange = onAdvancedZoomToggle,
+      )
 
       if (advancedZoomEnabled) {
         Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))

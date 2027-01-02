@@ -9,6 +9,7 @@
 
 package app.gyrolet.mpvrx.preferences
 
+import androidx.compose.runtime.Stable
 import app.gyrolet.mpvrx.preferences.preference.PreferenceStore
 import app.gyrolet.mpvrx.preferences.preference.getEnum
 import app.gyrolet.mpvrx.ui.player.AmbientStyle
@@ -53,6 +54,7 @@ enum class PlayerClockFormat(
   TWENTY_FOUR_HOUR("24 hour"),
 }
 
+@Stable
 class PlayerPreferences(
   preferenceStore: PreferenceStore,
 ) {
@@ -86,6 +88,7 @@ class PlayerPreferences(
   val customAspectRatios = preferenceStore.getStringSet("custom_aspect_ratios", emptySet())
   val lastVideoAspect = preferenceStore.getEnum("last_video_aspect", VideoAspect.Fit)
   val lastCustomAspectRatio = preferenceStore.getFloat("last_custom_aspect_ratio", -1f)
+  val dynamicCrop = preferenceStore.getBoolean("dynamic_letterbox_crop", false)
   val advancedZoomEnabled = preferenceStore.getBoolean("advanced_zoom_enabled", false)
   val defaultVideoScaleX = preferenceStore.getFloat("default_video_scale_x", 1f)
   val defaultVideoScaleY = preferenceStore.getFloat("default_video_scale_y", 1f)
@@ -131,6 +134,7 @@ class PlayerPreferences(
   val persistentStatusShowSpeed = preferenceStore.getBoolean("persistent_status_show_speed", true)
   val persistentStatusMicroBattery = preferenceStore.getBoolean("persistent_status_micro_battery", true)
   val persistentStatusProgressLine = preferenceStore.getBoolean("persistent_status_progress_line", false)
+
   /**
    * Snapshot of the queue that was actually playing most recently (first line = current index,
    * then one item URI per line). The last-played FAB resume restores its queue from here, so a

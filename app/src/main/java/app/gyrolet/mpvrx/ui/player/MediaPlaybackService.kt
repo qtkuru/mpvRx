@@ -338,8 +338,7 @@ class MediaPlaybackService :
      * A scrub in the in-app player settled at the end of the file; the detached owner
      * re-checks end-of-file deterministically instead of relying on the one-shot edge.
      */
-    internal fun handleSeekSettledAtEndFromApp(): Boolean =
-      activeInstance?.handleDetachedSeekSettledAtEnd() == true
+    internal fun handleSeekSettledAtEndFromApp(): Boolean = activeInstance?.handleDetachedSeekSettledAtEnd() == true
 
     internal fun skipToPreviousFromApp() {
       activeInstance?.playPreviousFromSession()
@@ -833,9 +832,11 @@ class MediaPlaybackService :
       // Includes pause, EOF, error, stop and native shutdown; no periodic wake-up timer.
       PlaybackSession.state.collect { session ->
         if (isPopupPlayerOpen &&
-          (session.currentItem == null ||
-            session.currentItem.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO ||
-            session.phase == PlaybackPhase.ERROR)
+          (
+            session.currentItem == null ||
+              session.currentItem.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO ||
+              session.phase == PlaybackPhase.ERROR
+          )
         ) {
           dismissPopupPlayer()
         } else if (!session.paused && isPopupPlaybackBlockedByScreen()) {
@@ -870,7 +871,6 @@ class MediaPlaybackService :
           if (pauseChanged) updateNotification()
         }
     }
-
 
     serviceScope.launch {
       audioPreferences.ignoreAudioFocus.changes().distinctUntilChanged().collect { ignore ->
@@ -1239,7 +1239,8 @@ class MediaPlaybackService :
       try {
         PlaybackStateWriteCoordinator.shared.awaitPending(item.stableId)
         playbackStateRepository.getVideoDataByTitle(item.stableId)
-          ?: PlaybackIdentity.forUri(item.originalUri)
+          ?: PlaybackIdentity
+            .forUri(item.originalUri)
             .takeUnless { it == item.stableId }
             ?.let {
               PlaybackStateWriteCoordinator.shared.awaitPending(it)
@@ -1831,8 +1832,10 @@ class MediaPlaybackService :
   private fun setMediaPlayback(shouldPlay: Boolean? = null) {
     val play = shouldPlay ?: (PlaybackSession.getPropertyBoolean("pause") != false)
     if (play &&
-      (isPopupPlaybackBlockedByScreen() ||
-        ((isPopupPlayerOpen || !PlaybackSession.state.value.surfaceAttached) && !takeAudioOwnership(reclaim = true)))
+      (
+        isPopupPlaybackBlockedByScreen() ||
+          ((isPopupPlayerOpen || !PlaybackSession.state.value.surfaceAttached) && !takeAudioOwnership(reclaim = true))
+      )
     ) {
       return
     }
@@ -2039,6 +2042,7 @@ class MediaPlaybackService :
   private fun handleDetachedEndOfFile(
     expectedGeneration: Long,
     naturalEnd: Boolean = false,
+    allowSettledTrackEnd: Boolean = false,
   ) {
     // A retained TextureView, mini player or external display is not an Activity playback owner.
     // Only the foreground handoff decides whether the Activity or service advances the queue.
@@ -2055,7 +2059,9 @@ class MediaPlaybackService :
       // still describe the previous position when the EOF property event arrives.
       val duration = PlaybackSession.getPropertyDouble("duration") ?: mediaDurationSeconds
       val position = PlaybackSession.getPropertyDouble("time-pos") ?: currentPositionSeconds
-      if (!PlaybackSession.isAtFileEnd(duration, position)) {
+      if (!PlaybackSession.isAtFileEnd(duration, position) &&
+        (!allowSettledTrackEnd || !PlaybackSession.hasSettledTrackEnd(expectedGeneration))
+      ) {
         // Same one-shot-edge race as the foreground owner: a seek still settling can fail
         // validation here and eof-reached will not fire again once it lands. Re-check
         // boundedly instead of stranding detached playback paused on the last frame.
@@ -2064,12 +2070,11 @@ class MediaPlaybackService :
       }
     }
     handledEofGeneration = expectedGeneration
-    if (!naturalEnd) {
-      PlaybackSession.markPlaybackCompleted(expectedGeneration)
-      // Capture while the completed generation is still loaded. An async forced save
-      // after advancing could miss it once load() replaces the native timeline.
-      savePlaybackStateNow()
-    }
+    // Capture while the completed generation is still loaded (or, after a natural
+    // END_FILE, from the session's stashed end state). An async forced save after
+    // advancing could miss it once load() replaces the native timeline.
+    PlaybackSession.markPlaybackCompleted(expectedGeneration)
+    savePlaybackStateNow()
     if (PlaybackSession.handleSleepTimerEndOfSong(expectedGeneration)) return
     if (AudiobookPlayback.handleEndOfFile()) return
     val queueState = PlaybackSession.queue.value
@@ -2125,7 +2130,7 @@ class MediaPlaybackService :
           if (PlaybackSession.state.value.generation != generation) return@launch
           if (handledEofGeneration == generation) return@launch
           if (PlaybackSession.getPropertyBoolean("eof-reached") != true) return@launch
-          handleDetachedEndOfFile(generation)
+          handleDetachedEndOfFile(generation, allowSettledTrackEnd = it >= 1)
           if (handledEofGeneration == generation) return@launch
         }
       }
@@ -2138,7 +2143,12 @@ class MediaPlaybackService :
         setCallback(
           object : MediaSessionCompat.Callback() {
             override fun onMediaButtonEvent(mediaButtonEvent: Intent): Boolean {
-              val event = IntentCompat.getParcelableExtra(mediaButtonEvent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+              val event =
+                IntentCompat.getParcelableExtra(
+                  mediaButtonEvent,
+                  Intent.EXTRA_KEY_EVENT,
+                  KeyEvent::class.java,
+                )
               when (event?.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_NEXT -> {
                   if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -2878,7 +2888,14 @@ class MediaPlaybackService :
     when (property) {
       "media-title" -> {
         if (value.isNotBlank()) {
+          val titleState = PlaybackSession.state.value
           serviceScope.launch {
+            val current = PlaybackSession.state.value
+            if (titleState.generation != current.generation ||
+              titleState.currentItem?.queueEntryId != current.currentItem?.queueEntryId
+            ) {
+              return@launch
+            }
             if (mediaTitle == value) return@launch
             mediaTitle = value
             updateMediaSessionMetadata()

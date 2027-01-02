@@ -1,3 +1,12 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 package app.gyrolet.mpvrx.ui.player
 
 import android.app.PendingIntent
@@ -31,9 +40,9 @@ import app.gyrolet.mpvrx.domain.thumbnail.ThumbnailRepository
 import app.gyrolet.mpvrx.domain.thumbnail.getArtwork
 import app.gyrolet.mpvrx.preferences.AppearancePreferences
 import app.gyrolet.mpvrx.ui.player.components.ambientBoxBlur
-import app.gyrolet.mpvrx.ui.theme.CustomThemeDefinition
 import app.gyrolet.mpvrx.ui.theme.DarkMode
 import app.gyrolet.mpvrx.ui.theme.resolveAppColorScheme
+import app.gyrolet.mpvrx.ui.theme.resolveSelectedWallpaperTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -578,16 +587,12 @@ class MediaPlayerWidget : AppWidgetProvider() {
         }
       val selectedCustomThemeName = preferences.selectedCustomThemeName.get()
       val serializedCustomThemes = preferences.customTheme.get()
-      val customTheme =
-        CustomThemeDefinition
-          .parseCollection(serializedCustomThemes)
-          .firstOrNull { it.name == selectedCustomThemeName }
-          ?: CustomThemeDefinition.parse(serializedCustomThemes).takeIf { selectedCustomThemeName.isBlank() }
+      val wallpaperTheme = resolveSelectedWallpaperTheme(serializedCustomThemes, selectedCustomThemeName)
       val colors =
         resolveAppColorScheme(
           context = context,
           appTheme = preferences.appTheme.get(),
-          customTheme = customTheme,
+          wallpaperTheme = wallpaperTheme,
           useDarkTheme = dark,
           amoledMode = preferences.amoledMode.get(),
         )

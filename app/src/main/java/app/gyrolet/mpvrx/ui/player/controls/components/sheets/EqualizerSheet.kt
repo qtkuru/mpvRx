@@ -9,7 +9,6 @@
 
 package app.gyrolet.mpvrx.ui.player.controls.components.sheets
 
-import app.gyrolet.mpvrx.presentation.components.TrackShape
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -39,10 +38,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,12 +68,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.presentation.components.PlayerSheet
-import app.gyrolet.mpvrx.ui.components.IconSwitch
+import app.gyrolet.mpvrx.presentation.components.TrackShape
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.player.controls.components.rememberTvInitialFocusRequester
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusGroup
 import app.gyrolet.mpvrx.ui.player.controls.components.tvFocusHighlight
 import app.gyrolet.mpvrx.ui.player.controls.components.tvInitialFocus
+import app.gyrolet.mpvrx.ui.theme.AppConnectedControlShapeTokens
+import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
+import app.gyrolet.mpvrx.ui.theme.connectedShape
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import app.gyrolet.mpvrx.ui.components.AppSlider as Slider
@@ -131,6 +133,7 @@ const val EQ_MAX_DB = 12f
 const val EQ_TONE_STEPS = 5
 const val EQ_TONE_DB_PER_STEP = 1.2f
 
+@Immutable
 data class EqualizerState(
   val isEnabled: Boolean = false,
   val mode: EqualizerMode = EqualizerMode.DYNAMIC,
@@ -171,16 +174,6 @@ fun EqualizerSheet(
     modifier = modifier.tvFocusGroup(),
     title = stringResource(R.string.btn_label_equalizer),
     leadingIcon = Icons.RoundedFilled.Equalizer,
-    actions = {
-      IconSwitch(
-        checked = state.isEnabled,
-        onCheckedChange = onEnabledChanged,
-        modifier =
-          Modifier
-            .tvInitialFocus(initialFocusRequester)
-            .tvFocusHighlight(TrackShape, focusedScale = 1.04f),
-      )
-    },
   ) {
     Column(
       modifier =
@@ -188,7 +181,18 @@ fun EqualizerSheet(
           .fillMaxWidth()
           .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
-      SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+      PlaybackSwitchRow(
+        label = stringResource(R.string.btn_label_equalizer),
+        checked = state.isEnabled,
+        onChange = onEnabledChanged,
+        modifier = Modifier.tvInitialFocus(initialFocusRequester),
+        horizontalInset = 0.dp,
+        contentHorizontalPadding = 16.dp,
+      )
+      SingleChoiceSegmentedButtonRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        space = -AppConnectedControlShapeTokens.spacing,
+      ) {
         listOf(R.string.equalizer_tab_tone, R.string.equalizer_tab_bands, R.string.autoeq_title).forEachIndexed {
           index,
           title,
@@ -199,7 +203,7 @@ fun EqualizerSheet(
               showAutoEq = index == 2
               if (index < 2) onModeChanged(EqualizerMode.entries[index])
             },
-            shape = SegmentedButtonDefaults.itemShape(index, 3, TrackShape),
+            shape = connectedShape(index, 3, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
             colors = playbackSegmentColors(),
           ) {
             Text(stringResource(title))
@@ -428,13 +432,13 @@ private fun DynamicEqualizerContent(
     modifier = Modifier.fillMaxWidth(),
   )
   Spacer(modifier = Modifier.height(16.dp))
-  SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+  SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth(), space = -AppConnectedControlShapeTokens.spacing) {
     listOf(false, true).forEachIndexed { index, focused ->
       SegmentedButton(
         selected = state.toneFocused == focused,
         onClick = { onToneFocusChanged(focused) },
         enabled = state.isEnabled,
-        shape = SegmentedButtonDefaults.itemShape(index, 2, TrackShape),
+        shape = connectedShape(index, 2, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
         colors = playbackSegmentColors(),
       ) {
         Text(stringResource(if (focused) R.string.equalizer_bandwidth_focused else R.string.equalizer_bandwidth_broad))

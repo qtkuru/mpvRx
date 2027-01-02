@@ -11,6 +11,9 @@ package app.gyrolet.mpvrx.ui.player
 
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.ui.components.AppToast
 import app.gyrolet.mpvrx.ui.components.AppToastType
@@ -26,6 +29,20 @@ internal object MediaCodecEmbed {
 
   /** Whether this player was started on it, from the setting or from mpv.conf. */
   fun isActive(): Boolean = PlaybackSession.videoOutput == VO
+
+  /**
+   * True when this build cannot draw subtitles or OSD over [VO]: only FongMi's mpvlib attaches
+   * the overlay Surface that carries them, so on the other builds selected subtitles stay
+   * silently invisible while MediaCodec embed owns the video Surface.
+   */
+  fun hidesSubtitles(): Boolean = isActive() && !DolbyVisionDirect.isBuildSupported
+
+  /** The live output changes without recreating the player when FongMi switches renderers. */
+  @Composable
+  fun isActiveForControls(): Boolean {
+    val currentOutput by PlaybackSession.propString["current-vo"].collectAsState()
+    return RendererBackendPolicy.effectiveVideoOutput(currentOutput, PlaybackSession.videoOutput) == VO
+  }
 
   /** Returns true, and says why in a toast, when [feature] cannot work on this output. */
   fun blocks(

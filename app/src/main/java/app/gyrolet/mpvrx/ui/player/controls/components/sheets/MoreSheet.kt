@@ -17,9 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,15 +25,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,33 +42,35 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.domain.anime4k.Anime4KManager
 import app.gyrolet.mpvrx.preferences.AdvancedPreferences
+import app.gyrolet.mpvrx.preferences.AudioPreferences
+import app.gyrolet.mpvrx.preferences.DecoderPreferences
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.presentation.components.AppDialogTextButton as TextButton
 import app.gyrolet.mpvrx.presentation.components.LocalPlaybackSheets
 import app.gyrolet.mpvrx.presentation.components.PlayerSheet
 import app.gyrolet.mpvrx.presentation.components.PlayerSheetAction
-import app.gyrolet.mpvrx.presentation.components.TrackShape
 import app.gyrolet.mpvrx.presentation.components.playbackChipColors
-import app.gyrolet.mpvrx.ui.components.IconSwitch
 import app.gyrolet.mpvrx.ui.icons.AppIcon
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
+import app.gyrolet.mpvrx.ui.player.Debanding
 import app.gyrolet.mpvrx.ui.player.PlaybackSession
+import app.gyrolet.mpvrx.ui.player.VideoFilters
 import app.gyrolet.mpvrx.ui.player.anime4k.Anime4KUiState
+import app.gyrolet.mpvrx.ui.theme.AppConnectedControlShapeTokens
+import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
+import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
+import app.gyrolet.mpvrx.ui.theme.connectedShape
 import app.gyrolet.mpvrx.ui.theme.spacing
+import app.gyrolet.mpvrx.ui.utils.currentMpvConfigOverrideOptions
 import org.koin.compose.koinInject
+import app.gyrolet.mpvrx.presentation.components.AppDialogTextButton as TextButton
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -93,6 +91,23 @@ fun MoreSheet(
   modifier: Modifier = Modifier,
 ) {
   val advancedPreferences = koinInject<AdvancedPreferences>()
+  val audioPreferences = koinInject<AudioPreferences>()
+  val decoderPreferences = koinInject<DecoderPreferences>()
+  val configOwnedOptions = currentMpvConfigOverrideOptions()
+  val equalizerActive by audioPreferences.equalizerEnabled.collectAsState()
+  val debanding by decoderPreferences.debanding.collectAsState()
+  // Observe every filter, even when another is already active, so reset/preset changes update tint.
+  val adjustedFilters =
+    VideoFilters.entries.map { filter ->
+      val value by filter.preference(decoderPreferences).collectAsState()
+      value != 0 && filter.mpvProperty !in configOwnedOptions
+    }
+  val filtersHighlighted =
+    filtersEnabled && (
+      adjustedFilters.any { it } ||
+        (debanding != Debanding.None && "deband" !in configOwnedOptions && "vf" !in configOwnedOptions)
+    )
+  val equalizerHighlighted = equalizerEnabled && equalizerActive
   val statisticsPage by advancedPreferences.enabledStatisticsPage.collectAsState()
   val enableLuaScripts by advancedPreferences.enableLuaScripts.collectAsState()
   val selectedLuaScripts by advancedPreferences.selectedLuaScripts.collectAsState()
@@ -118,45 +133,47 @@ fun MoreSheet(
     customMaxWidth = if (useOverlayLayout) 760.dp else null,
     actions = {
       if (!useOverlayLayout) {
-      MoreHeaderAction(
-        Icons.RoundedFilled.Timer,
-        timerLabel,
-        showActionLabels,
-        onOpenSleepTimerSheet,
-        highlighted = remainingTime > 0,
-      )
-      if (onEnterEqualizerSheet != null) {
         MoreHeaderAction(
-          Icons.RoundedFilled.Equalizer,
-          stringResource(R.string.btn_label_equalizer),
+          Icons.RoundedFilled.Timer,
+          timerLabel,
           showActionLabels,
-          onEnterEqualizerSheet,
-          enabled = equalizerEnabled,
+          onOpenSleepTimerSheet,
+          highlighted = remainingTime > 0,
         )
-      }
-      MoreHeaderAction(
-        Icons.RoundedFilled.Tune,
-        stringResource(R.string.player_sheets_filters_title),
-        showActionLabels,
-        onEnterFiltersPanel,
-        enabled = filtersEnabled,
-      )
-      MoreHeaderAction(
-        Icons.RoundedFilled.Code,
-        if (selectedLuaScripts.isEmpty()) "Scripts" else "Scripts (${selectedLuaScripts.size})",
-        showActionLabels,
-        onEnterLuaScriptsPanel,
-        enabled = mpvConfStorageLocation.isNotBlank(),
-        highlighted = enableLuaScripts && selectedLuaScripts.isNotEmpty(),
-      )
-      if (onEnterSettingsPanel != null) {
+        if (onEnterEqualizerSheet != null) {
+          MoreHeaderAction(
+            Icons.RoundedFilled.Equalizer,
+            stringResource(R.string.btn_label_equalizer),
+            showActionLabels,
+            onEnterEqualizerSheet,
+            enabled = equalizerEnabled,
+            highlighted = equalizerHighlighted,
+          )
+        }
         MoreHeaderAction(
-          Icons.RoundedFilled.Settings,
-          stringResource(R.string.ui_settings),
+          Icons.RoundedFilled.Tune,
+          stringResource(R.string.player_sheets_filters_title),
           showActionLabels,
-          onEnterSettingsPanel,
+          onEnterFiltersPanel,
+          enabled = filtersEnabled,
+          highlighted = filtersHighlighted,
         )
-      }
+        MoreHeaderAction(
+          Icons.RoundedFilled.Code,
+          if (selectedLuaScripts.isEmpty()) "Scripts" else "Scripts (${selectedLuaScripts.size})",
+          showActionLabels,
+          onEnterLuaScriptsPanel,
+          enabled = mpvConfStorageLocation.isNotBlank(),
+          highlighted = enableLuaScripts && selectedLuaScripts.isNotEmpty(),
+        )
+        if (onEnterSettingsPanel != null) {
+          MoreHeaderAction(
+            Icons.RoundedFilled.Settings,
+            stringResource(R.string.ui_settings),
+            showActionLabels,
+            onEnterSettingsPanel,
+          )
+        }
       }
     },
   ) {
@@ -169,8 +186,10 @@ fun MoreSheet(
         onOpenSleepTimerSheet = onOpenSleepTimerSheet,
         onEnterEqualizerSheet = onEnterEqualizerSheet,
         equalizerEnabled = equalizerEnabled,
+        equalizerHighlighted = equalizerHighlighted,
         onEnterFiltersPanel = onEnterFiltersPanel,
         filtersEnabled = filtersEnabled,
+        filtersHighlighted = filtersHighlighted,
         onEnterLuaScriptsPanel = onEnterLuaScriptsPanel,
         scriptsEnabled = mpvConfStorageLocation.isNotBlank(),
         scriptsHighlighted = enableLuaScripts && selectedLuaScripts.isNotEmpty(),
@@ -184,83 +203,95 @@ fun MoreSheet(
         },
       )
     } else {
-    Column(
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 16.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      if (showStatistics) {
-        Text(
-          text = stringResource(R.string.player_sheets_stats_page_title),
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
-        ) {
-          items(9, key = { it }) { page ->
-            FilterChip(
-              shape = TrackShape,
-              label = {
-                Text(
-                  when (page) {
-                    0 -> stringResource(R.string.player_sheets_tracks_off)
-                    8 -> stringResource(R.string.player_sheets_stats_page_console)
-                    else -> stringResource(R.string.player_sheets_stats_page_chip, page)
-                  },
-                )
-              },
-              selected = statisticsPage == page,
-              onClick = {
-                // One coordinator owns the chips, the preference and mpv's stats.lua state; it
-                // closes the console itself and keeps the overlay from being blind-toggled.
-                PlaybackSession.setStatisticsPage(page)
-              },
-              colors = playbackChipColors(),
-            )
-          }
-        }
-      }
-
-      // Standard Anime4K needs legacy gpu or gpu-next with Vulkan.
-      if (anime4KUiState.isAvailable) {
-        Text(
-          text = stringResource(R.string.anime4k_mode_title),
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        if (anime4KUiState.isHighResolution && !anime4KUiState.enableIn4k) {
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        if (showStatistics) {
           Text(
-            text =
-              androidx.compose.ui.res.stringResource(
-                app.gyrolet.mpvrx.R.string.ui_not_available_for_4k_8k_video,
-              ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(bottom = 4.dp),
+            text = stringResource(R.string.player_sheets_stats_page_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+          LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+          ) {
+            items(9, key = { it }) { page ->
+              FilterChip(
+                shape = connectedShape(page, 9, ConnectedLayout.Horizontal, tokens = AppConnectedControlShapeTokens),
+                label = {
+                  Text(
+                    when (page) {
+                      0 -> stringResource(R.string.player_sheets_tracks_off)
+                      8 -> stringResource(R.string.player_sheets_stats_page_console)
+                      else -> stringResource(R.string.player_sheets_stats_page_chip, page)
+                    },
+                  )
+                },
+                selected = statisticsPage == page,
+                border = playbackFilterChipBorder(statisticsPage == page),
+                onClick = {
+                  // One coordinator owns the chips, the preference and mpv's stats.lua state; it
+                  // closes the console itself and keeps the overlay from being blind-toggled.
+                  PlaybackSession.setStatisticsPage(page)
+                },
+                colors = playbackChipColors(),
+              )
+            }
+          }
         }
 
-        LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
-        ) {
-          items(Anime4KManager.Mode.entries, key = { it.name }) { mode ->
-            FilterChip(
-              shape = TrackShape,
-              label = { Text(stringResource(mode.titleRes)) },
-              selected = anime4KUiState.selectedMode == mode.name,
-              enabled = anime4KEnabled && (anime4KUiState.allowHighRes || mode == Anime4KManager.Mode.OFF),
-              colors = playbackChipColors(),
-              onClick = { onAnime4KModeSelected(mode) },
+        // Standard Anime4K needs legacy gpu or gpu-next with Vulkan.
+        if (anime4KUiState.isAvailable) {
+          Text(
+            text = stringResource(R.string.anime4k_mode_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+
+          if (anime4KUiState.isHighResolution && !anime4KUiState.enableIn4k) {
+            Text(
+              text =
+                androidx.compose.ui.res.stringResource(
+                  app.gyrolet.mpvrx.R.string.ui_not_available_for_4k_8k_video,
+                ),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.error,
+              modifier = Modifier.padding(bottom = 4.dp),
             )
+          }
+
+          LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+          ) {
+            itemsIndexed(Anime4KManager.Mode.entries, key = { _, mode -> mode.name }) { index, mode ->
+              FilterChip(
+                shape =
+                  connectedShape(
+                    index,
+                    Anime4KManager.Mode.entries.size,
+                    ConnectedLayout.Horizontal,
+                    tokens = AppConnectedControlShapeTokens,
+                  ),
+                label = { Text(stringResource(mode.titleRes)) },
+                selected = anime4KUiState.selectedMode == mode.name,
+                border =
+                  playbackFilterChipBorder(
+                    selected = anime4KUiState.selectedMode == mode.name,
+                    enabled = anime4KEnabled && (anime4KUiState.allowHighRes || mode == Anime4KManager.Mode.OFF),
+                  ),
+                enabled = anime4KEnabled && (anime4KUiState.allowHighRes || mode == Anime4KManager.Mode.OFF),
+                colors = playbackChipColors(),
+                onClick = { onAnime4KModeSelected(mode) },
+              )
+            }
           }
         }
       }
-    }
     }
   }
 }
@@ -299,8 +330,10 @@ private fun MoreOverlayBody(
   onOpenSleepTimerSheet: () -> Unit,
   onEnterEqualizerSheet: (() -> Unit)?,
   equalizerEnabled: Boolean,
+  equalizerHighlighted: Boolean,
   onEnterFiltersPanel: () -> Unit,
   filtersEnabled: Boolean,
+  filtersHighlighted: Boolean,
   onEnterLuaScriptsPanel: () -> Unit,
   scriptsEnabled: Boolean,
   scriptsHighlighted: Boolean,
@@ -330,9 +363,12 @@ private fun MoreOverlayBody(
         Modifier
           .fillMaxWidth()
           .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing),
     ) {
+      val actionCount = 3 + (if (onEnterEqualizerSheet != null) 1 else 0) + (if (onEnterSettingsPanel != null) 1 else 0)
+      val filterIndex = if (onEnterEqualizerSheet != null) 2 else 1
       PlaybackActionRow(
+        shape = connectedShape(0, actionCount, ConnectedLayout.Vertical),
         icon = Icons.RoundedFilled.Timer,
         label = timerLabel,
         onClick = onOpenSleepTimerSheet,
@@ -340,19 +376,24 @@ private fun MoreOverlayBody(
       )
       if (onEnterEqualizerSheet != null) {
         PlaybackActionRow(
+          shape = connectedShape(1, actionCount, ConnectedLayout.Vertical),
           icon = Icons.RoundedFilled.Equalizer,
           label = stringResource(R.string.btn_label_equalizer),
           onClick = onEnterEqualizerSheet,
           enabled = equalizerEnabled,
+          highlighted = equalizerHighlighted,
         )
       }
       PlaybackActionRow(
+        shape = connectedShape(filterIndex, actionCount, ConnectedLayout.Vertical),
         icon = Icons.RoundedFilled.Tune,
         label = stringResource(R.string.player_sheets_filters_title),
         onClick = onEnterFiltersPanel,
         enabled = filtersEnabled,
+        highlighted = filtersHighlighted,
       )
       PlaybackActionRow(
+        shape = connectedShape(filterIndex + 1, actionCount, ConnectedLayout.Vertical),
         icon = Icons.RoundedFilled.Code,
         label = scriptsLabel,
         onClick = onEnterLuaScriptsPanel,
@@ -361,6 +402,7 @@ private fun MoreOverlayBody(
       )
       if (onEnterSettingsPanel != null) {
         PlaybackActionRow(
+          shape = connectedShape(actionCount - 1, actionCount, ConnectedLayout.Vertical),
           icon = Icons.RoundedFilled.Settings,
           label = stringResource(R.string.ui_settings),
           onClick = onEnterSettingsPanel,
@@ -370,7 +412,10 @@ private fun MoreOverlayBody(
   }
 
   @Composable
-  fun optionsColumn(scrollable: Boolean, optionColumns: Int) {
+  fun optionsColumn(
+    scrollable: Boolean,
+    optionColumns: Int,
+  ) {
     Column(
       modifier =
         Modifier
@@ -454,43 +499,14 @@ private fun MoreOptionGrid(
   enabledFor: (Int) -> Boolean = { true },
   onSelect: (Int) -> Unit,
 ) {
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    labels.chunked(columns).forEachIndexed { rowIndex, rowLabels ->
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        rowLabels.forEachIndexed { columnIndex, label ->
-          val index = rowIndex * columns + columnIndex
-          val selected = index == selectedIndex
-          val enabled = enabledFor(index)
-          Surface(
-            shape = TrackShape,
-            color = if (selected) trackSurface(true) else playbackRowColor(),
-            contentColor = trackInk(selected),
-            modifier =
-              Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .clip(TrackShape)
-                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton) { onSelect(index) },
-          ) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-              Text(
-                label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = LocalContentColor.current.copy(alpha = if (enabled) 1f else 0.48f),
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-        }
-        repeat(columns - rowLabels.size) { Spacer(Modifier.weight(1f)) }
-      }
-    }
+  PlayerConnectedGrid(count = labels.size, maxColumns = columns) { index, shape ->
+    PlayerConnectedOption(
+      shape = shape,
+      selected = index == selectedIndex,
+      enabled = enabledFor(index),
+      onClick = { onSelect(index) },
+      label = { Text(labels[index]) },
+    )
   }
 }
 
@@ -541,55 +557,41 @@ fun SleepTimerSheet(
         valueMinutes = minutes,
         onValueChange = { minutes = it },
       )
-      Row(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .toggleable(
-              value = waitForCurrentVideo,
-              role = Role.Switch,
-              onValueChange = { waitForCurrentVideo = it },
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-      ) {
-        Text(
-          text = stringResource(R.string.timer_wait_for_current_video),
-          modifier = Modifier.weight(1f),
-          style = MaterialTheme.typography.bodyLarge,
-        )
-        IconSwitch(checked = waitForCurrentVideo, onCheckedChange = null)
-      }
+      PlaybackSwitchRow(
+        label = stringResource(R.string.timer_wait_for_current_video),
+        checked = waitForCurrentVideo,
+        onChange = { waitForCurrentVideo = it },
+      )
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
           text = stringResource(R.string.ui_quick_presets),
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.primary,
         )
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          sleepTimerPresets.forEach { presetMinutes ->
-            FilterChip(
-              shape = TrackShape,
-              selected = false,
-              onClick = {
-                minutes = presetMinutes
-                startTimer(presetMinutes)
-              },
-              label = { Text(stringResource(R.string.generic_minutes_short, presetMinutes)) },
-              leadingIcon = null,
-              colors = playbackChipColors(),
-            )
-          }
-          FilterChip(
-            shape = TrackShape,
-            selected = endOfCurrentVideo,
-            onClick = { onEndOfCurrentVideo() },
-            label = { Text(stringResource(R.string.timer_end_of_video)) },
-            leadingIcon = null,
-            colors = playbackChipColors(),
+        PlayerConnectedGrid(count = sleepTimerPresets.size + 1, minCellWidth = 96.dp) { index, shape ->
+          val preset = sleepTimerPresets.getOrNull(index)
+          PlayerConnectedOption(
+            shape = shape,
+            selected = preset == null && endOfCurrentVideo,
+            onClick = {
+              if (preset == null) {
+                onEndOfCurrentVideo()
+              } else {
+                minutes = preset
+                startTimer(preset)
+              }
+            },
+            label = {
+              Text(
+                if (preset ==
+                  null
+                ) {
+                  stringResource(R.string.timer_end_of_video)
+                } else {
+                  stringResource(R.string.generic_minutes_short, preset)
+                },
+              )
+            },
           )
         }
       }

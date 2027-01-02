@@ -55,9 +55,12 @@ import app.gyrolet.mpvrx.ui.player.PlaybackSession
 import app.gyrolet.mpvrx.ui.player.PlayerViewModel
 import app.gyrolet.mpvrx.ui.player.applySubtitleLayout
 import app.gyrolet.mpvrx.ui.player.controls.CARDS_MAX_WIDTH
+import app.gyrolet.mpvrx.ui.player.controls.components.sheets.PlaybackSwitchRow
 import app.gyrolet.mpvrx.ui.player.controls.components.sheets.toFixed
 import app.gyrolet.mpvrx.ui.player.controls.panelCardsColors
-import app.gyrolet.mpvrx.ui.preferences.components.SwitchPreference
+import app.gyrolet.mpvrx.ui.theme.AppConnectedShapeTokens
+import app.gyrolet.mpvrx.ui.theme.ConnectedLayout
+import app.gyrolet.mpvrx.ui.theme.connectedShape
 import app.gyrolet.mpvrx.ui.theme.spacing
 import app.gyrolet.mpvrx.ui.utils.currentMpvConfigOverrideOptions
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
@@ -87,7 +90,7 @@ fun SubtitleSettingsColorsCard(
     colors = panelCardsColors(),
     shape = shape,
   ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AppConnectedShapeTokens.spacing)) {
       AssOverrideWarningBanner(viewModel = viewModel, preferences = preferences)
 
       val colorTypes =
@@ -102,7 +105,7 @@ fun SubtitleSettingsColorsCard(
           currentColorType.property,
         )
       val colorEditingEnabled = currentColorOptions.none(configOwnedOptions::contains)
-      PanelControl {
+      PanelControl(shape = connectedShape(0, 5, ConnectedLayout.Vertical)) {
         Row(
           horizontalArrangement = Arrangement.Center,
           verticalAlignment = Alignment.CenterVertically,
@@ -180,19 +183,20 @@ private fun ImageSubtitleControls(
   val recolor by preferences.imageSubsOverride.collectAsState()
   val brightness by preferences.imageSubsBrightness.collectAsState()
   ProvidePreferenceLocals {
-    SwitchPreference(
-      recolor,
-      groupIndex = 0,
-      groupSize = 2,
+    PlaybackSwitchRow(
+      shape = connectedShape(0, 2, ConnectedLayout.Vertical),
+      horizontalInset = 0.dp,
+      verticalInset = 0.dp,
+      checked = recolor,
       enabled = "image-subs-override" !in configOwnedOptions,
-      onValueChange = {
+      onChange = {
         preferences.imageSubsOverride.set(it)
         PlaybackSession.setPropertyString("image-subs-override", if (it) "yes" else "no")
       },
-      title = { Text(stringResource(R.string.player_sheets_sub_image_recolor)) },
+      label = stringResource(R.string.player_sheets_sub_image_recolor),
     )
   }
-  PanelControl {
+  PanelControl(shape = connectedShape(1, 2, ConnectedLayout.Vertical)) {
     SliderItem(
       label = stringResource(R.string.player_sheets_sub_image_brightness),
       value = brightness,
